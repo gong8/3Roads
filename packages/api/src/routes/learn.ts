@@ -2,6 +2,8 @@ import { createLogger, getDb } from "@3roads/shared";
 import { Hono } from "hono";
 import { judgeAnswer } from "../game/judge.js";
 import { MAX_ANSWERS, MAX_CARDS_PER_ANSWER, runLearnGeneration } from "../services/learn-generator.js";
+import { MAX_MAP_CARDS, runMapGeneration } from "../services/map-generator.js";
+import { MAX_PICTURE_CARDS, runPictureGeneration } from "../services/picture-generator.js";
 import { canUseModel, defaultModelFor, modelUnavailableMessage } from "../services/llm-chat.js";
 import { currentUser } from "../services/user-auth.js";
 import { visibleTo } from "./sets.js";
@@ -49,15 +51,39 @@ learnRoutes.post("/", async (c) => {
 		answerCount?: number;
 		cardsPerAnswer?: number;
 		model?: string;
+		mode?: string;
+		count?: number;
 	}>();
 	const topic = body.topic?.trim().slice(0, MAX_TOPIC_LENGTH);
-	const promptKind = body.promptKind?.trim().slice(0, MAX_LABEL_LENGTH);
-	const answerKind = body.answerKind?.trim().slice(0, MAX_LABEL_LENGTH);
+	const isMap = body.mode === "map";
+	const isPicture = body.mode === "picture";
+	const promptKind = isMap ? "place" : isPicture ? "picture" : body.promptKind?.trim().slice(0, MAX_LABEL_LENGTH);
+	const answerKind = isMap || isPicture ? "name" : body.answerKind?.trim().slice(0, MAX_LABEL_LENGTH);
 	if (!topic || !promptKind || !answerKind) return c.json({ error: "topic, prompt and answer are required" }, 400);
 
 	const model = body.model || (await defaultModelFor(user.id));
 	if (!model) return c.json({ error: modelUnavailableMessage() }, 400);
 	if (!(await canUseModel(user.id, model))) return c.json({ error: modelUnavailableMessage(model) }, 400);
+
+	if (isMap) {
+		const count = clampInt(body.count, 20, MAX_MAP_CARDS);
+		const pack = await getDb().learnPack.create({
+			data: { name: `${topic} (map)`, topic, promptKind, answerKind, mode: "map", ownerId: user.id },
+		});
+		log.info(`POST /learn — map pack ${pack.id} "${pack.name}" (${count}, ${model})`);
+		void runMapGeneration({ packId: pack.id, topic, count, model, userId: user.id });
+		return c.json(pack);
+	}
+
+	if (isPicture) {
+		const count = clampInt(body.count, 20, MAX_PICTURE_CARDS);
+		const pack = await getDb().learnPack.create({
+			data: { name: `${topic} (pictures)`, topic, promptKind, answerKind, mode: "picture", ownerId: user.id },
+		});
+		log.info(`POST /learn — picture pack ${pack.id} "${pack.name}" (${count}, ${model})`);
+		void runPictureGeneration({ packId: pack.id, topic, count, model, userId: user.id });
+		return c.json(pack);
+	}
 
 	const answerCount = clampInt(body.answerCount, 20, MAX_ANSWERS);
 	const cardsPerAnswer = clampInt(body.cardsPerAnswer, 15, MAX_CARDS_PER_ANSWER);

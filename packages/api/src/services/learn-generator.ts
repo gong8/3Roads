@@ -26,7 +26,35 @@ export interface LearnGenerationParams {
 	userId: string;
 }
 
-const SYSTEM_PROMPT = "You are a quiz bowl coach building flashcard drills. You only state facts you are sure of. Output only valid JSON.";
+/** A card from one of the user's earlier packs, which a new pack must not repeat. */
+interface PriorCard {
+	prompt: string;
+	answer: string;
+	/** From a pack with the same answer kind ("artist"), so its answers tell the planner what is covered */
+	sameKind: boolean;
+}
+
+/** Lowercase letters and digits only: "The Starry Night!" and "the starry night" compare equal. */
+const textKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** "Artists" and "artist" are the same kind */
+const kindKey = (s: string) => textKey(s).replace(/s$/, "");
+
+/**
+ * All of the user's earlier cards. Topics are free text ("Visual Art", "paintings"), so they are not
+ * matched: cards are excluded per answer instead, which only ever touches the answers being written.
+ */
+async function priorCards(params: LearnGenerationParams): Promise<PriorCard[]> {
+	const packs = await getDb().learnPack.findMany({
+		where: { ownerId: params.userId, id: { not: params.packId } },
+		select: { answerKind: true, cards: { select: { prompt: true, answer: true } } },
+	});
+	return packs.flatMap((p) =>
+		p.cards.map((c) => ({ ...c, sameKind: kindKey(p.answerKind) === kindKey(params.answerKind) })),
+	);
+}
+
+const SYSTEM_PROMPT =
+	"You are a quiz bowl coach building flashcard drills. You only state facts you are sure of. Output only valid JSON.";
 
 const ANSWER_FORMAT = `Answer lines use quiz bowl brace format: wrap the part a player MUST say in {curly braces}; the rest is optional. Brace the name people actually use: "Vincent van {Gogh}", "Claude {Monet}", "{Napoleonic Wars}", "{Thirty Years' War}", "{Rembrandt} van Rijn". Add common alternatives in square brackets, braced too: "{Hundred Years' War} [accept {Edwardian War}]".`;
 
@@ -37,13 +65,32 @@ function parseJson<T>(raw: string): T {
 }
 
 /** The answers that cover the topic, most important first. */
-async function planAnswers(params: LearnGenerationParams, onCost: (usd: number) => void): Promise<string[]> {
+async function planAnswers(
+	params: LearnGenerationParams,
+	prior: PriorCard[],
+	onCost: (usd: number) => void,
+): Promise<string[]> {
 	const { topic, promptKind, answerKind, answerCount, model, userId } = params;
+	// How many cards each earlier answer already has, so the planner can favour fresh ground
+	const covered = new Map<string, number>();
+	for (const card of prior.filter((c) => c.sameKind))
+		covered.set(card.answer, (covered.get(card.answer) ?? 0) + 1);
+	const coveredNote =
+		covered.size > 0
+			? `\nThe student has already drilled these ${answerKind} answers (card counts in parentheses): ${[...covered].map(([a, n]) => `${a} (${n})`).join("; ")}.
+Favour ${answerKind} answers not on that list. Include one from the list only if it still has several notable ${promptKind} examples beyond those already drilled, and copy its answer line exactly as given.`
+			: "";
 	const prompt = `A student is drilling "${topic}": they are shown a ${promptKind} and must name its ${answerKind}.
-List the ${answerCount + 5} ${answerKind} answers that matter most for quiz bowl in this topic, most important first: the ones with many well-known ${promptKind} examples that come up in questions. Each must have at least several notable ${promptKind} examples.
+List the ${answerCount + 5} ${answerKind} answers that matter most for quiz bowl in this topic, most important first: the ones with many well-known ${promptKind} examples that come up in questions. Each must have at least several notable ${promptKind} examples.${coveredNote}
 ${ANSWER_FORMAT}
 Output ONLY {"answers": ["...", ...]}.`;
-	const raw = await runLlmChatSimple({ prompt, systemPrompt: SYSTEM_PROMPT, model, userId, onCost });
+	const raw = await runLlmChatSimple({
+		prompt,
+		systemPrompt: SYSTEM_PROMPT,
+		model,
+		userId,
+		onCost,
+	});
 	const { answers } = parseJson<{ answers?: unknown[] }>(raw);
 	const picked: string[] = [];
 	for (const a of answers ?? []) {
@@ -66,12 +113,17 @@ interface CardInput {
 async function writeCards(
 	params: LearnGenerationParams,
 	answers: string[],
+	prior: PriorCard[],
 	onCost: (usd: number) => void,
 ): Promise<number> {
 	const { packId, topic, promptKind, answerKind, cardsPerAnswer, model, userId } = params;
+	const listed = answers.map((a, i) => {
+		const done = [...new Set(prior.filter((c) => sameAnswer(c.answer, a)).map((c) => c.prompt))];
+		return `${i + 1}. ${a}${done.length > 0 ? `\n   Already drilled, do NOT repeat: ${done.join("; ")}` : ""}`;
+	});
 	const prompt = `Topic: "${topic}". Each flashcard shows a ${promptKind}; the student names its ${answerKind}.
-For EACH of these ${answerKind} answers, write up to ${cardsPerAnswer} cards, one per distinct notable ${promptKind}:
-${answers.map((a, i) => `${i + 1}. ${a}`).join("\n")}
+For EACH of these ${answerKind} answers, write up to ${cardsPerAnswer} NEW cards, one per distinct notable ${promptKind}:
+${listed.join("\n")}
 
 Rules:
 - "prompt" is just the ${promptKind}'s usual name as quiz bowl would say it (e.g. "The Starry Night", "Battle of Austerlitz"). It must NOT contain or hint at the ${answerKind}'s name.
@@ -80,19 +132,43 @@ Rules:
 - Order each answer's cards from most to least famous; include the important ones quiz bowl actually asks about. Fewer cards is fine when an answer has fewer real examples. Never invent a ${promptKind}.
 - No ${promptKind} may appear twice.
 Output ONLY {"cards": [{"prompt": "...", "answer": "...", "detail": "..."}, ...]}.`;
-	const raw = await runLlmChatSimple({ prompt, systemPrompt: SYSTEM_PROMPT, model, userId, onCost });
+	const raw = await runLlmChatSimple({
+		prompt,
+		systemPrompt: SYSTEM_PROMPT,
+		model,
+		userId,
+		onCost,
+	});
 	const { cards } = parseJson<{ cards?: CardInput[] }>(raw);
 
+	// Same prompt with a different kind of answer is a different card ("Hamlet" -> author vs composer)
+	const drilled = new Set(
+		prior
+			.filter((c) => c.sameKind || answers.some((a) => sameAnswer(a, c.answer)))
+			.map((c) => textKey(c.prompt)),
+	);
 	const rows: { packId: string; prompt: string; answer: string; detail: string | null }[] = [];
 	for (const c of cards ?? []) {
 		if (typeof c.prompt !== "string" || typeof c.answer !== "string") continue;
 		const cardPrompt = c.prompt.trim();
+		// The model sometimes repeats an earlier card despite being told not to
+		if (drilled.has(textKey(cardPrompt))) continue;
 		// Keep the planned answer line so every card of one answer is judged the same way
-		const answer = answers.find((a) => sameAnswer(a, c.answer as string)) ?? tidyAnswerBraces(c.answer.trim());
+		const answer =
+			answers.find((a) => sameAnswer(a, c.answer as string)) ?? tidyAnswerBraces(c.answer.trim());
 		if (!cardPrompt || !answer) continue;
-		rows.push({ packId, prompt: cardPrompt, answer, detail: typeof c.detail === "string" && c.detail.trim() ? c.detail.trim() : null });
+		rows.push({
+			packId,
+			prompt: cardPrompt,
+			answer,
+			detail: typeof c.detail === "string" && c.detail.trim() ? c.detail.trim() : null,
+		});
 	}
-	if (rows.length === 0) throw new Error(`no cards written for ${answers.join(", ")}`);
+	if (rows.length === 0) {
+		// After earlier packs, these answers may simply have no new examples left
+		if (prior.length > 0) return 0;
+		throw new Error(`no cards written for ${answers.join(", ")}`);
+	}
 	await getDb().learnCard.createMany({ data: rows });
 	return rows.length;
 }
@@ -104,7 +180,7 @@ async function removeDuplicateCards(packId: string): Promise<void> {
 	const seen = new Set<string>();
 	const duplicates: string[] = [];
 	for (const card of cards) {
-		const key = card.prompt.toLowerCase().replace(/[^a-z0-9]/g, "");
+		const key = textKey(card.prompt);
 		if (seen.has(key)) duplicates.push(card.id);
 		else seen.add(key);
 	}
@@ -120,24 +196,42 @@ export async function runLearnGeneration(params: LearnGenerationParams): Promise
 	};
 
 	try {
-		const answers = await planAnswers(params, onCost);
+		const prior = await priorCards(params);
+		if (prior.length > 0)
+			log.info(
+				`[${packId}] checking against ${prior.length} earlier cards across ${new Set(prior.map((c) => c.answer)).size} answers`,
+			);
+		const answers = await planAnswers(params, prior, onCost);
 		log.info(`[${packId}] planned ${answers.length} answers: ${answers.join("; ")}`);
 		// Shuffled so a slow or failed call doesn't always cost the same end of the list
-		const jobs = chunk(shuffle(answers), ANSWERS_PER_CALL).map((group) => () => writeCards(params, group, onCost));
+		const jobs = chunk(shuffle(answers), ANSWERS_PER_CALL).map(
+			(group) => () => writeCards(params, group, prior, onCost),
+		);
 		const results = await settleLimited(jobs, MAX_PARALLEL_CALLS);
 		await removeDuplicateCards(packId);
-		const errors = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : []));
+		const errors = results.flatMap((r) =>
+			r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : [],
+		);
 		const count = await db.learnCard.count({ where: { packId } });
 		if (count === 0) throw new Error(errors[0] ?? "no cards written");
-		if (errors.length > 0) log.warn(`[${packId}] ${errors.length} batch(es) failed: ${errors.join("; ")}`);
+		if (errors.length > 0)
+			log.warn(`[${packId}] ${errors.length} batch(es) failed: ${errors.join("; ")}`);
 		await db.learnPack.update({
 			where: { id: packId },
-			data: { status: "complete", cost, error: errors.length > 0 ? `${errors.length} of ${jobs.length} batches failed` : null },
+			data: {
+				status: "complete",
+				cost,
+				error: errors.length > 0 ? `${errors.length} of ${jobs.length} batches failed` : null,
+			},
 		});
-		log.info(`[${packId}] complete — ${count} cards${cost != null ? `, $${(cost as number).toFixed(4)}` : ""}`);
+		log.info(
+			`[${packId}] complete — ${count} cards${cost != null ? `, $${(cost as number).toFixed(4)}` : ""}`,
+		);
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		log.error(`[${packId}] generation failed: ${msg}`);
-		await db.learnPack.update({ where: { id: packId }, data: { status: "error", error: msg, cost } }).catch(() => {});
+		await db.learnPack
+			.update({ where: { id: packId }, data: { status: "error", error: msg, cost } })
+			.catch(() => {});
 	}
 }

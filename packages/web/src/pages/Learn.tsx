@@ -7,10 +7,15 @@ import { formatCost } from "../lib/format";
 /** Match MAX_ANSWERS and MAX_CARDS_PER_ANSWER on the server. */
 const MAX_ANSWERS = 40;
 const MAX_CARDS_PER_ANSWER = 30;
+/** Match MAX_MAP_CARDS and MAX_PICTURE_CARDS on the server. */
+const MAX_MAP_CARDS = 100;
 
 const clamp = (s: string, max: number) => Math.min(max, Math.max(1, parseInt(s, 10) || 1));
 
 function NewPackForm() {
+  const [mode, setMode] = useState<"cards" | "map" | "picture">("cards");
+  const [countStr, setCountStr] = useState("20");
+  const count = clamp(countStr, MAX_MAP_CARDS);
   const [topic, setTopic] = useState("");
   const [promptKind, setPromptKind] = useState("");
   const [answerKind, setAnswerKind] = useState("");
@@ -21,24 +26,42 @@ function NewPackForm() {
   const modelChoice = useModelChoice();
   const create = useCreateLearnPack();
 
-  const ready = topic.trim() && promptKind.trim() && answerKind.trim() && modelChoice.model && !modelChoice.needsChatGPT;
+  const isMap = mode === "map";
+  const isPicture = mode === "picture";
+  /** Map and picture packs just take a category and a count */
+  const simple = isMap || isPicture;
+  const ready =
+    topic.trim() && (simple || (promptKind.trim() && answerKind.trim())) && modelChoice.model && !modelChoice.needsChatGPT;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    create.mutate(
-      { topic: topic.trim(), promptKind: promptKind.trim(), answerKind: answerKind.trim(), answerCount, cardsPerAnswer, model: modelChoice.model },
-      { onSuccess: () => setTopic("") },
-    );
+    const body = simple
+      ? { mode, topic: topic.trim(), count, model: modelChoice.model }
+      : { mode, topic: topic.trim(), promptKind: promptKind.trim(), answerKind: answerKind.trim(), answerCount, cardsPerAnswer, model: modelChoice.model };
+    create.mutate(body, { onSuccess: () => setTopic("") });
   };
 
   const input = "border border-black px-2 py-1 font-mono";
   return (
     <form onSubmit={submit} className="mb-8">
-      <div className="mb-3">
-        <label className="block mb-1">topic</label>
-        <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80} className={`${input} w-full`} placeholder="e.g. European paintings, Napoleonic Wars, Romantic composers" />
+      <div className="mb-3 flex gap-3">
+        {(["cards", "map", "picture"] as const).map((m) => (
+          <button key={m} type="button" onClick={() => setMode(m)} className={mode === m ? "font-bold underline" : "text-gray-500 hover:text-black"}>
+            {m}
+          </button>
+        ))}
       </div>
+      <div className="mb-3">
+        <label className="block mb-1">{simple ? "category" : "topic"}</label>
+        <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={80} className={`${input} w-full`} placeholder={isMap ? "e.g. Second largest city in country, African lakes, Capitals of Europe" : isPicture ? "e.g. Impressionist paintings, Gothic cathedrals, Renaissance sculptures" : "e.g. European paintings, Napoleonic Wars, Romantic composers"} />
+      </div>
+      {simple ? (
+        <div className="mb-3">
+          <label className="block mb-1">{isMap ? "places" : "pictures"} <span className="text-gray-400">(1–{MAX_MAP_CARDS})</span></label>
+          <input type="number" value={countStr} min={1} max={MAX_MAP_CARDS} onChange={(e) => setCountStr(e.target.value)} onBlur={() => setCountStr(String(count))} className={`${input} w-20`} />
+        </div>
+      ) : (<>
       <div className="mb-3 flex flex-wrap gap-3 items-end">
         <div>
           <label className="block mb-1">you're shown a</label>
@@ -62,6 +85,7 @@ function NewPackForm() {
         </div>
         <span className="pb-1 text-gray-600">≈ {answerCount * cardsPerAnswer} cards</span>
       </div>
+      </>)}
       <div className="mb-3">
         <label className="block mb-1">model</label>
         <ModelSelect choice={modelChoice} disabled={create.isPending} />

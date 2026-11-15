@@ -40,10 +40,10 @@ function bracketGroups(text: string): string[] {
 	return groups;
 }
 
-/** "X or \"Y\"" → ["X", "Y"] */
+/** "X or \"Y\"" → ["X", "Y"]; "{X}, {Y}" → ["{X}", "{Y}"] (a comma before a braced form separates alternatives) */
 function splitAlternatives(list: string): string[] {
 	return list
-		.split(/\s+or\s+/i)
+		.split(/\s*,?\s+or\s+|\s*,\s*(?=["'“‘]*\{)/i)
 		.map((alt) => alt.replace(/^["'“‘]+|["'”’]+$/g, "").trim())
 		.filter(Boolean);
 }

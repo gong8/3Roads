@@ -7,6 +7,7 @@ export interface LearnPack {
   topic: string;
   promptKind: string;
   answerKind: string;
+  mode: "cards" | "map" | "picture";
   status: "generating" | "complete" | "error";
   error: string | null;
   cost: number | null;
@@ -22,6 +23,10 @@ export interface LearnCard {
   prompt: string;
   answer: string;
   detail: string | null;
+  lat: number | null;
+  lng: number | null;
+  zoom: number | null;
+  imageUrl: string | null;
 }
 
 export type Verdict = "correct" | "incorrect" | "prompt";
@@ -49,11 +54,14 @@ export function useCreateLearnPack() {
   return useMutation({
     mutationFn: (body: {
       topic: string;
-      promptKind: string;
-      answerKind: string;
-      answerCount: number;
-      cardsPerAnswer: number;
       model: string;
+      mode?: "cards" | "map" | "picture";
+      promptKind?: string;
+      answerKind?: string;
+      answerCount?: number;
+      cardsPerAnswer?: number;
+      /** Map and picture packs: how many cards */
+      count?: number;
     }) => apiPost<LearnPack>("/learn", body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["learn"] }),
   });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AnswerText } from "../components/AnswerText";
+import { MapView } from "../components/MapView";
 import { judgeCard, type LearnCard, useLearnPack, type Verdict } from "../hooks/useLearn";
 
 function shuffle<T>(items: T[]): T[] {
@@ -125,6 +126,8 @@ export function LearnDrill() {
   const [prompted, setPrompted] = useState(false);
   const [judging, setJudging] = useState(false);
   const [showCards, setShowCards] = useState(false);
+  /** Map packs: the hint (e.g. the country) is hidden until asked for */
+  const [showHint, setShowHint] = useState(false);
   /** The session before the last result, so "i was right" can redo it as correct */
   const [beforeResult, setBeforeResult] = useState<Session | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -167,6 +170,7 @@ export function LearnDrill() {
     setInput("");
     setVerdict(null);
     setPrompted(false);
+    setShowHint(false);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -202,6 +206,11 @@ export function LearnDrill() {
   };
 
   const missed = [...session.missed.values()];
+  const isMap = pack.mode === "map";
+  const isPicture = pack.mode === "picture";
+  /** Modes where the prompt text is only a hint behind the map or picture */
+  const hinted = isMap || isPicture;
+  const point = current && current.card.lat != null && current.card.lng != null ? current.card : null;
   const numberInput = "border border-black px-1 w-14 font-mono";
 
   return (
@@ -260,22 +269,36 @@ export function LearnDrill() {
         </div>
       ) : current ? (
         <form onSubmit={submit} className="mb-6">
+          {isMap && point && <MapView lat={point.lat!} lng={point.lng!} zoom={point.zoom ?? 6} revealed={!!verdict} />}
+          {isPicture && current.card.imageUrl && (
+            <img src={current.card.imageUrl} alt="" className="max-h-[480px] max-w-full mx-auto mb-4 border border-black" />
+          )}
           <p className="text-gray-500 mb-1">
-            {pack.promptKind} → {pack.answerKind}?
+            {hinted ? `${pack.topic}?` : `${pack.promptKind} → ${pack.answerKind}?`}
             <span className="ml-3">
               {"●".repeat(Math.min(current.streak, timesNeeded))}
               {"○".repeat(Math.max(0, timesNeeded - current.streak))}
             </span>
             <span className="ml-3">{session.pool.length} in rotation, {session.queue.length} to come</span>
           </p>
-          <p className="text-xl mb-4">{current.card.prompt}</p>
+          {hinted ? (
+            <p className="mb-4 text-gray-600">
+              {showHint || verdict ? (
+                <>hint: {current.card.prompt}</>
+              ) : (
+                <button type="button" onClick={() => setShowHint(true)} className="underline hover:text-black">show hint</button>
+              )}
+            </p>
+          ) : (
+            <p className="text-xl mb-4">{current.card.prompt}</p>
+          )}
           <input
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             readOnly={!!verdict || judging}
             className="border border-black px-2 py-1 w-full font-mono mb-2"
-            placeholder={prompted ? "more specific?" : `the ${pack.answerKind} (enter to reveal)`}
+            placeholder={prompted ? "more specific?" : isMap ? "what's here? (enter to reveal)" : isPicture ? "what is it? (enter to reveal)" : `the ${pack.answerKind} (enter to reveal)`}
             autoComplete="off"
           />
           {prompted && !verdict && <p className="text-gray-600">more specific?</p>}

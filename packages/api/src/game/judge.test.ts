@@ -39,3 +39,10 @@ test("judge: without the AI judge, partial answers prompt and the rest are incor
 	assert.equal(await verdict("cambridgeshire", "{Ely}, Cambridgeshire"), "incorrect");
 	assert.equal(await verdict("", "Paris"), "incorrect");
 });
+
+test("judge: comma-separated accept alternatives are each accepted", async () => {
+	assert.equal(await verdict("lutetia", "{Paris} [accept {Lutetia}, {Lutece}]"), "correct");
+	assert.equal(await verdict("lutece", "{Paris} [accept {Lutetia}, {Lutece}, or {Parisii}]"), "correct");
+	assert.equal(await verdict("parisii", "{Paris} [accept {Lutetia}, {Lutece}, or {Parisii}]"), "correct");
+	assert.equal(await verdict("ely", "{Paris} [accept {Ely}, Cambridgeshire]"), "correct");
+});
