@@ -26,6 +26,7 @@ export interface LearnCard {
   lat: number | null;
   lng: number | null;
   zoom: number | null;
+  bounds: string | null;
   imageUrl: string | null;
 }
 

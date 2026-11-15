@@ -224,22 +224,12 @@ export function LearnDrill() {
           {session.learned}/{session.total} learned · {session.right}/{session.attempts} right
         </div>
       </div>
-      <div className="flex flex-wrap gap-4 items-center mb-2 text-gray-600">
-        <label className="flex items-center gap-1">
-          cycle
-          <input type="number" min={1} value={poolSize} onChange={(e) => setPoolSize(Math.max(1, parseInt(e.target.value, 10) || 1))} className={numberInput} />
-          at once
-        </label>
-        <label className="flex items-center gap-1">
-          remove after
-          <input type="number" min={1} max={5} value={timesNeeded} onChange={(e) => setTimesNeeded(Math.min(5, Math.max(1, parseInt(e.target.value, 10) || 1)))} className={numberInput} />
-          right in a row
-        </label>
-        <button type="button" onClick={() => start(pack.cards!)} className="underline hover:text-black">restart</button>
-      </div>
-      <div className="h-1 bg-gray-200 mb-6">
+      <div className="h-1 bg-gray-200 mb-4">
         <div className="h-1 bg-black transition-all" style={{ width: `${(session.learned / Math.max(1, session.total)) * 100}%` }} />
       </div>
+
+      <div className="flex flex-col-reverse md:flex-row gap-6">
+      <div className="flex-1 min-w-0">
 
       {done && !verdict ? (
         <div className="mb-6">
@@ -269,9 +259,9 @@ export function LearnDrill() {
         </div>
       ) : current ? (
         <form onSubmit={submit} className="mb-6">
-          {isMap && point && <MapView lat={point.lat!} lng={point.lng!} zoom={point.zoom ?? 6} revealed={!!verdict} />}
+          {isMap && point && <MapView lat={point.lat!} lng={point.lng!} zoom={point.zoom ?? 6} bounds={point.bounds} revealed={!!verdict} />}
           {isPicture && current.card.imageUrl && (
-            <img src={current.card.imageUrl} alt="" className="max-h-[480px] max-w-full mx-auto mb-4 border border-black" />
+            <img src={current.card.imageUrl} alt="" className="max-h-[55vh] max-w-full mx-auto mb-4 border border-black" />
           )}
           <p className="text-gray-500 mb-1">
             {hinted ? `${pack.topic}?` : `${pack.promptKind} → ${pack.answerKind}?`}
@@ -279,7 +269,6 @@ export function LearnDrill() {
               {"●".repeat(Math.min(current.streak, timesNeeded))}
               {"○".repeat(Math.max(0, timesNeeded - current.streak))}
             </span>
-            <span className="ml-3">{session.pool.length} in rotation, {session.queue.length} to come</span>
           </p>
           {hinted ? (
             <p className="mb-4 text-gray-600">
@@ -323,6 +312,27 @@ export function LearnDrill() {
         {showCards ? "hide" : "view"} all {pack.cards.length} cards
       </button>
       {showCards && <CardList cards={pack.cards} />}
+      </div>
+
+      <aside className="md:w-44 shrink-0 flex flex-row flex-wrap md:flex-col gap-3 text-gray-600">
+        <label className="flex items-center gap-1">
+          cycle
+          <input type="number" min={1} value={poolSize} onChange={(e) => setPoolSize(Math.max(1, parseInt(e.target.value, 10) || 1))} className={numberInput} />
+          at once
+        </label>
+        <label className="flex items-center gap-1 flex-wrap">
+          remove after
+          <input type="number" min={1} max={5} value={timesNeeded} onChange={(e) => setTimesNeeded(Math.min(5, Math.max(1, parseInt(e.target.value, 10) || 1)))} className={numberInput} />
+          right in a row
+        </label>
+        <button type="button" onClick={() => start(pack.cards!)} className="underline hover:text-black text-left">restart</button>
+        <p>
+          {session.pool.length} in rotation
+          <br />
+          {session.queue.length} to come
+        </p>
+      </aside>
+      </div>
     </div>
   );
 }

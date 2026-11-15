@@ -160,6 +160,8 @@ model LearnCard {
   lng       Float?
   /// Map packs: zoom that frames the place (country ~5, city ~10)
   zoom      Int?
+  /// Map packs: the area to show around the point, as JSON [south, west, north, east]
+  bounds    String?
   /// Picture packs: the image shown as the prompt
   imageUrl  String?
   createdAt DateTime  @default(now())
