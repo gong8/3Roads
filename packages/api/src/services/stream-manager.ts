@@ -48,7 +48,9 @@ function createEmitter(stream: ActiveStream): (event: string, data: string) => v
 			try {
 				cb(event, data);
 			} catch (err) {
-				log.warn(`stream-manager — subscriber callback error for set ${stream.setId}: ${err instanceof Error ? err.message : err}`);
+				log.warn(
+					`stream-manager — subscriber callback error for set ${stream.setId}: ${err instanceof Error ? err.message : err}`,
+				);
 			}
 		}
 	};
@@ -86,7 +88,9 @@ async function consumeStream(
 					log.debug(`consumeStream [${stream.setId}] — SSE event: ${parsed.type}`);
 					emit(parsed.type, JSON.stringify(obj));
 				} catch (err) {
-					log.warn(`consumeStream [${stream.setId}] — unparseable SSE data: ${err instanceof Error ? err.message : err} — raw: ${parsed.data.slice(0, 200)}`);
+					log.warn(
+						`consumeStream [${stream.setId}] — unparseable SSE data: ${err instanceof Error ? err.message : err} — raw: ${parsed.data.slice(0, 200)}`,
+					);
 				}
 			}
 		}
@@ -98,7 +102,9 @@ async function consumeStream(
 	}
 
 	stream.status = status;
-	log.info(`consumeStream [${stream.setId}] — finished with status=${status}, total events=${stream.events.length}`);
+	log.info(
+		`consumeStream [${stream.setId}] — finished with status=${status}, total events=${stream.events.length}`,
+	);
 	if (status === "error") {
 		emit("error", JSON.stringify({ error: "Stream failed" }));
 	}
@@ -106,10 +112,7 @@ async function consumeStream(
 	scheduleCleanup(stream.setId);
 }
 
-export function startStream(
-	setId: string,
-	cliStream: ReadableStream<Uint8Array>,
-): ActiveStream {
+export function startStream(setId: string, cliStream: ReadableStream<Uint8Array>): ActiveStream {
 	const existing = activeStreams.get(setId);
 	if (existing && existing.status === "streaming") {
 		log.warn(`stream-manager — stream already active for set ${setId}, returning existing`);
@@ -154,7 +157,9 @@ function createEventQueue(cb: Subscriber, onDrained: () => void) {
 			try {
 				await cb(evt.event, evt.data);
 			} catch (err) {
-				log.warn(`createEventQueue — subscriber callback error: ${err instanceof Error ? err.message : err}`);
+				log.warn(
+					`createEventQueue — subscriber callback error: ${err instanceof Error ? err.message : err}`,
+				);
 			}
 		}
 		draining = false;
@@ -196,7 +201,9 @@ export function subscribe(setId: string, cb: Subscriber): SubscribeHandle | null
 		eq.enqueue(event, data);
 	}
 
-	log.info(`subscribe [${setId}] — new subscriber, replaying ${replayCount} buffered events, stream status=${stream.status}`);
+	log.info(
+		`subscribe [${setId}] — new subscriber, replaying ${replayCount} buffered events, stream status=${stream.status}`,
+	);
 
 	if (stream.status === "streaming") {
 		stream.subscribers.add(eq.enqueue);

@@ -78,7 +78,8 @@ export function buildGameSync(room: GameRoom): GameSyncEvt {
 	let tossup: GameSyncEvt["tossup"] = null;
 	if (tr) {
 		const tossupData = room.tossups[tr.tossupIndex];
-		const isPowerZone = tr.powerMarkWordIndex != null && tr.revealedCount <= tr.powerMarkWordIndex + 1;
+		const isPowerZone =
+			tr.powerMarkWordIndex != null && tr.revealedCount <= tr.powerMarkWordIndex + 1;
 		tossup = {
 			questionNumber: room.currentQuestionIndex + 1,
 			totalQuestions: room.infinite ? 0 : room.tossups.length,
@@ -107,7 +108,9 @@ export function buildGameSync(room: GameRoom): GameSyncEvt {
 		}
 
 		// Build part results for completed parts
-		const partResults: GameSyncEvt["bonus"] extends null ? never : NonNullable<GameSyncEvt["bonus"]>["partResults"] = [];
+		const partResults: GameSyncEvt["bonus"] extends null
+			? never
+			: NonNullable<GameSyncEvt["bonus"]>["partResults"] = [];
 		for (let i = 0; i < br.currentPart; i++) {
 			const correct = br.partScores[i] === true;
 			partResults.push({
@@ -149,7 +152,12 @@ export function buildGameSync(room: GameRoom): GameSyncEvt {
 
 	// Determine await answer state
 	let awaitAnswer: GameSyncEvt["awaitAnswer"] = null;
-	if (room.phase === "awaiting_answer" && tr?.buzzedPlayerId && room.answerTimerStartedAt && room.answerTimerDuration) {
+	if (
+		room.phase === "awaiting_answer" &&
+		tr?.buzzedPlayerId &&
+		room.answerTimerStartedAt &&
+		room.answerTimerDuration
+	) {
 		const elapsed = Date.now() - room.answerTimerStartedAt;
 		const remaining = Math.max(0, room.answerTimerDuration - elapsed);
 		const p = room.players.get(tr.buzzedPlayerId);
@@ -159,7 +167,12 @@ export function buildGameSync(room: GameRoom): GameSyncEvt {
 	}
 
 	let awaitBonusAnswer: GameSyncEvt["awaitBonusAnswer"] = null;
-	if (room.phase === "bonus_answering" && br && room.answerTimerStartedAt && room.answerTimerDuration) {
+	if (
+		room.phase === "bonus_answering" &&
+		br &&
+		room.answerTimerStartedAt &&
+		room.answerTimerDuration
+	) {
 		const elapsed = Date.now() - room.answerTimerStartedAt;
 		const remaining = Math.max(0, room.answerTimerDuration - elapsed);
 		awaitBonusAnswer = { controllingPlayerId: br.controllingPlayerId, timeMs: remaining };
@@ -241,7 +254,9 @@ export async function pregenerateTTS(room: GameRoom): Promise<void> {
 				} catch (err) {
 					if (abort.signal.aborted) return;
 					failed++;
-					log.warn(`Room ${room.code} — TTS failed for "${key}": ${err instanceof Error ? err.message : err}`);
+					log.warn(
+						`Room ${room.code} — TTS failed for "${key}": ${err instanceof Error ? err.message : err}`,
+					);
 				}
 				completed++;
 				const elapsed = Date.now() - startTime;
@@ -251,7 +266,9 @@ export async function pregenerateTTS(room: GameRoom): Promise<void> {
 			}),
 		);
 		if (!abort.signal.aborted) {
-			log.info(`Room ${room.code} — TTS pregeneration complete (${texts.length - failed}/${texts.length} clips)`);
+			log.info(
+				`Room ${room.code} — TTS pregeneration complete (${texts.length - failed}/${texts.length} clips)`,
+			);
 		}
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
@@ -277,7 +294,9 @@ export function startGame(room: GameRoom): void {
 		p.negs = 0;
 	}
 
-	log.info(`Room ${room.code} — game started, ${room.tossups.length} tossups, ${room.bonuses.length} bonuses`);
+	log.info(
+		`Room ${room.code} — game started, ${room.tossups.length} tossups, ${room.bonuses.length} bonuses`,
+	);
 	broadcastPlayerList(room);
 	startTossup(room);
 }
@@ -483,7 +502,10 @@ export function handleBuzz(room: GameRoom, playerId: string): void {
 
 /** Answer time stretched for long answers: 250ms per character beyond 10, up to 8s more. */
 function answerTimeFor(baseMs: number, answer: string): number {
-	const typed = answer.replace(/\s*\[[^\]]*\]/g, "").replace(/[{}]/g, "").trim();
+	const typed = answer
+		.replace(/\s*\[[^\]]*\]/g, "")
+		.replace(/[{}]/g, "")
+		.trim();
 	return baseMs + Math.min(8000, Math.max(0, typed.length - 10) * 250);
 }
 
@@ -491,7 +513,10 @@ function answerTimeFor(baseMs: number, answer: string): number {
 function openTossupAnswering(room: GameRoom, tr: TossupReading, player: Player): void {
 	room.phase = "awaiting_answer";
 	room.lastActivity = Date.now();
-	const timeMs = answerTimeFor(room.settings.answerTimeMs, room.tossups[room.currentQuestionIndex]?.answer ?? "");
+	const timeMs = answerTimeFor(
+		room.settings.answerTimeMs,
+		room.tossups[room.currentQuestionIndex]?.answer ?? "",
+	);
 
 	broadcast(room, { type: "phase_change", phase: "awaiting_answer" });
 	broadcast(room, {
@@ -519,7 +544,11 @@ function judgeCostTracker(room: GameRoom): ((usd: number) => void) | undefined {
 /** Prompts allowed per buzz (or bonus part) before a promptable answer counts as wrong. */
 const MAX_PROMPTS = 2;
 
-export async function handleAnswer(room: GameRoom, playerId: string, answer: string): Promise<void> {
+export async function handleAnswer(
+	room: GameRoom,
+	playerId: string,
+	answer: string,
+): Promise<void> {
 	const tr = room.tossupReading;
 	if (!tr || tr.buzzedPlayerId !== playerId) return;
 	if (room.phase !== "awaiting_answer") return;
@@ -562,7 +591,13 @@ export async function handleAnswer(room: GameRoom, playerId: string, answer: str
 
 	if (verdict === "prompt" && tr.promptCount < MAX_PROMPTS) {
 		tr.promptCount++;
-		broadcast(room, { type: "answer_prompt", playerId, playerName: player.name, answer, isBonus: false });
+		broadcast(room, {
+			type: "answer_prompt",
+			playerId,
+			playerName: player.name,
+			answer,
+			isBonus: false,
+		});
 		openTossupAnswering(room, tr, player);
 		return;
 	}
@@ -571,7 +606,8 @@ export async function handleAnswer(room: GameRoom, playerId: string, answer: str
 		// buzzWordIndex = revealedCount at buzz time (already past the last revealed word).
 		// powerMarkWordIndex is the index of the (*) word. A buzz is a power if it happened
 		// before OR during the (*) reveal window, i.e. buzzWordIndex <= powerMarkWordIndex + 1.
-		const inPowerZone = tr.powerMarkWordIndex != null &&
+		const inPowerZone =
+			tr.powerMarkWordIndex != null &&
 			tr.buzzWordIndex != null &&
 			tr.buzzWordIndex <= tr.powerMarkWordIndex + 1;
 		const points = inPowerZone ? 15 : 10;
@@ -618,7 +654,10 @@ export async function handleAnswer(room: GameRoom, playerId: string, answer: str
 		room.tossupMisses.push({
 			playerId,
 			penalty: points,
-			inPowerZone: tr.powerMarkWordIndex != null && tr.buzzWordIndex != null && tr.buzzWordIndex <= tr.powerMarkWordIndex + 1,
+			inPowerZone:
+				tr.powerMarkWordIndex != null &&
+				tr.buzzWordIndex != null &&
+				tr.buzzWordIndex <= tr.powerMarkWordIndex + 1,
 			overridden: false,
 		});
 		tr.incorrectBuzzers.add(playerId);
@@ -696,7 +735,11 @@ function tossupDead(room: GameRoom): void {
 	advanceToNextQuestion(room);
 }
 
-async function startBonus(room: GameRoom, controllingPlayerId: string, bonusIndex: number): Promise<void> {
+async function startBonus(
+	room: GameRoom,
+	controllingPlayerId: string,
+	bonusIndex: number,
+): Promise<void> {
 	const bonus = room.bonuses[bonusIndex];
 	if (!bonus) {
 		advanceToNextQuestion(room);
@@ -988,10 +1031,16 @@ export async function handleBonusAnswer(
 		if (room.mode === "teams" && br.controllingTeam) {
 			// In team mode, points go to the buzzer
 			const buzzer = room.players.get(br.controllingPlayerId);
-			if (buzzer) { buzzer.score += points; buzzer.bonusScore += points; }
+			if (buzzer) {
+				buzzer.score += points;
+				buzzer.bonusScore += points;
+			}
 		} else {
 			const player = room.players.get(br.controllingPlayerId);
-			if (player) { player.score += points; player.bonusScore += points; }
+			if (player) {
+				player.score += points;
+				player.bonusScore += points;
+			}
 		}
 	}
 
@@ -1071,7 +1120,10 @@ export function pauseGame(room: GameRoom): void {
 	if (room.answerTimer && room.answerTimerStartedAt != null && room.answerTimerDuration != null) {
 		clearTimeout(room.answerTimer);
 		room.answerTimer = null;
-		room.answerTimerRemaining = Math.max(0, room.answerTimerDuration - (Date.now() - room.answerTimerStartedAt));
+		room.answerTimerRemaining = Math.max(
+			0,
+			room.answerTimerDuration - (Date.now() - room.answerTimerStartedAt),
+		);
 	}
 
 	room.phase = "paused";
@@ -1104,7 +1156,11 @@ export function resumeGame(room: GameRoom): void {
 	if (br.inLeadin) {
 		// Resume leadin word reveals from current position
 		const leadinWords = br.leadin.split(/\s+/);
-		const leadinDelays = delaysFor(room, `bonus-leadin:${room.bonuses[br.bonusIndex].id}`, leadinWords);
+		const leadinDelays = delaysFor(
+			room,
+			`bonus-leadin:${room.bonuses[br.bonusIndex].id}`,
+			leadinWords,
+		);
 		const scheduleNext = (i: number) => {
 			if (i >= leadinWords.length) {
 				br.inLeadin = false;
@@ -1176,13 +1232,24 @@ export function overrideAnswer(room: GameRoom, byPlayerId: string, playerId: str
 	else player.tens++;
 
 	log.info(`Room ${room.code} — ${by.name} marked ${player.name}'s answer correct (+${points})`);
-	broadcast(room, { type: "answer_overridden", playerId, playerName: player.name, byName: by.name, points });
+	broadcast(room, {
+		type: "answer_overridden",
+		playerId,
+		playerName: player.name,
+		byName: by.name,
+		points,
+	});
 	broadcastPlayerList(room);
 }
 
 export function skipQuestion(room: GameRoom): void {
 	// Nothing to skip yet, and advancing would skip past a question that hasn't been written
-	if (room.phase === "waiting_for_questions" || room.phase === "lobby" || room.phase === "game_over") return;
+	if (
+		room.phase === "waiting_for_questions" ||
+		room.phase === "lobby" ||
+		room.phase === "game_over"
+	)
+		return;
 	cancelPendingAudioReady(room);
 	const tr = room.tossupReading;
 	if (tr?.intervalHandle) {
@@ -1200,7 +1267,11 @@ export function skipQuestion(room: GameRoom): void {
 	}
 
 	if (room.tossupReading) {
-		broadcast(room, { type: "tossup_dead", answer: room.tossupReading.answer, words: room.tossupReading.words });
+		broadcast(room, {
+			type: "tossup_dead",
+			answer: room.tossupReading.answer,
+			words: room.tossupReading.words,
+		});
 	}
 
 	advanceToNextQuestion(room);
@@ -1248,13 +1319,24 @@ export function endGame(room: GameRoom): void {
 	const results = Array.from(room.players.values()).flatMap((p) => {
 		const userId = playerUserId(room, p.id);
 		return userId
-			? [{ userId, setName: room.questionSetName, score: p.score, powers: p.powers, tens: p.tens, negs: p.negs }]
+			? [
+					{
+						userId,
+						setName: room.questionSetName,
+						score: p.score,
+						powers: p.powers,
+						tens: p.tens,
+						negs: p.negs,
+					},
+				]
 			: [];
 	});
 	if (results.length > 0) {
 		getDb()
 			.gameResult.createMany({ data: results })
-			.catch((err) => log.warn(`endGame — saving results failed: ${err instanceof Error ? err.message : err}`));
+			.catch((err) =>
+				log.warn(`endGame — saving results failed: ${err instanceof Error ? err.message : err}`),
+			);
 	}
 }
 

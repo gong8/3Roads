@@ -1,5 +1,5 @@
-import { verifyToken } from "@clerk/backend";
 import { createLogger, getDb } from "@3roads/shared";
+import { verifyToken } from "@clerk/backend";
 import type { Context, Next } from "hono";
 
 // 3Roads is invite-only: Clerk (Google sign-in, waitlist mode) decides who has an
@@ -23,12 +23,15 @@ export const AUTHORIZED_PARTIES = (process.env.CLERK_AUTHORIZED_PARTIES ?? "")
 // combined with production settings.
 const LOCAL_AUTH = process.env.LOCAL_AUTH === "1";
 if (LOCAL_AUTH && (process.env.SERVE_STATIC || process.env.NODE_ENV === "production")) {
-	throw new Error("LOCAL_AUTH=1 is for local development only; unset it (SERVE_STATIC or NODE_ENV=production is set)");
+	throw new Error(
+		"LOCAL_AUTH=1 is for local development only; unset it (SERVE_STATIC or NODE_ENV=production is set)",
+	);
 }
 const LOCAL_USER: SessionUser = { id: "local-dev", email: "local@localhost" };
 
 if (LOCAL_AUTH) log.warn("LOCAL_AUTH=1: sign-in is disabled, everyone is the local dev user");
-else if (!JWT_KEY) log.error("CLERK_JWT_KEY is not set: every request will be treated as signed out");
+else if (!JWT_KEY)
+	log.error("CLERK_JWT_KEY is not set: every request will be treated as signed out");
 
 /**
  * True when the page that opened the socket is ours: same host name as the server
@@ -55,13 +58,17 @@ const knownUsers = new Set<string>();
 function sessionCookie(cookieHeader: string | undefined): string | undefined {
 	for (const part of cookieHeader?.split(";") ?? []) {
 		const i = part.indexOf("=");
-		if (part.slice(0, i).trim() === "__session") return decodeURIComponent(part.slice(i + 1).trim());
+		if (part.slice(0, i).trim() === "__session")
+			return decodeURIComponent(part.slice(i + 1).trim());
 	}
 	return undefined;
 }
 
 /** The signed-in user for these request headers, or null. Fails closed. */
-export async function userFromHeaders(authorization: string | undefined, cookie: string | undefined): Promise<SessionUser | null> {
+export async function userFromHeaders(
+	authorization: string | undefined,
+	cookie: string | undefined,
+): Promise<SessionUser | null> {
 	if (LOCAL_AUTH) return rememberUser(LOCAL_USER);
 	const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
 	const token = bearer || sessionCookie(cookie);
@@ -77,7 +84,10 @@ export async function userFromHeaders(authorization: string | undefined, cookie:
 	}
 	if (!payload.sub) return null;
 	// The email claim comes from the session token template (see README).
-	return rememberUser({ id: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined });
+	return rememberUser({
+		id: payload.sub,
+		email: typeof payload.email === "string" ? payload.email : undefined,
+	});
 }
 
 /** Make sure the user has a row (sets, ChatGPT connection and results hang off it). */

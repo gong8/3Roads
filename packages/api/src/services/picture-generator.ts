@@ -1,8 +1,9 @@
 import { createLogger, getDb } from "@3roads/shared";
 import { sameAnswer, settleLimited } from "./generate-orchestrator.js";
 import { runLlmChatSimple } from "./llm-chat.js";
-import { parseJson, str } from "./map-generator.js";
+import { parseJson, str } from "./llm-json.js";
 import { tidyAnswerBraces } from "./question-store.js";
+import { searchImage, wikipediaImage } from "./wikipedia.js";
 
 // Picture packs: the model names the items in a category ("Impressionist paintings") with their
 // Wikipedia article, and each card's image is that article's lead image, since model-written
@@ -12,7 +13,6 @@ const log = createLogger("api:learn-picture");
 
 export const MAX_PICTURE_CARDS = 100;
 const MAX_PARALLEL_LOOKUPS = 4;
-const SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/";
 
 export interface PictureGenerationParams {
 	packId: string;
@@ -32,23 +32,31 @@ interface ItemInput {
 const SYSTEM_PROMPT =
 	"You are a quiz bowl coach building picture drills. You only state facts you are sure of. Output only valid JSON.";
 
-/** The lead image of an English Wikipedia article, or null if it has none. */
-async function wikipediaImage(title: string): Promise<string | null> {
-	const res = await fetch(SUMMARY_URL + encodeURIComponent(title.replace(/ /g, "_")), {
-		headers: { "User-Agent": "3roads-learn/1.0", Accept: "application/json" },
-	});
-	if (res.status === 404) return null;
-	if (!res.ok) throw new Error(`wikipedia ${res.status}`);
-	const page = (await res.json()) as {
-		type?: string;
-		originalimage?: { source: string; width: number };
-		thumbnail?: { source: string };
-	};
-	if (page.type === "disambiguation") return null;
-	// Originals can be huge scans; the thumbnail is fine unless it's tiny
-	const thumb = page.thumbnail?.source;
-	if (thumb) return thumb.replace(/\/(\d+)px-/, "/1024px-");
-	return page.originalimage?.source ?? null;
+/** The plain name: "The {Starry Night} [accept ...]" → "The Starry Night". */
+const plainName = (answer: string) =>
+	answer
+		.replace(/\s*\[[^\]]*\]/g, "")
+		.replace(/[{}]/g, "")
+		.trim();
+
+/**
+ * An image for an item: the model's exact article first, then a search for the name with the
+ * hint (artist, year) to steer away from namesakes, then the name alone.
+ */
+async function findImage(answer: string, input: ItemInput): Promise<string> {
+	const name = plainName(answer);
+	const title = str(input.wikipedia) || name;
+	const direct = await wikipediaImage(title);
+	if (direct) return direct;
+	const hint = str(input.hint);
+	for (const query of hint ? [`${name} ${hint}`, name] : [name]) {
+		const hit = await searchImage(query);
+		if (hit) {
+			log.info(`"${title}" had no image; using search hit "${hit.title}" for "${query}"`);
+			return hit.imageUrl;
+		}
+	}
+	throw new Error(name);
 }
 
 async function listItems(
@@ -94,10 +102,7 @@ export async function runPictureGeneration(params: PictureGenerationParams): Pro
 		log.info(`[${packId}] listed ${items.length} items`);
 
 		const jobs = items.map(({ answer, input }) => async () => {
-			const title =
-				str(input.wikipedia) || answer.replace(/\s*\[[^\]]*\]/g, "").replace(/[{}]/g, "");
-			const imageUrl = await wikipediaImage(title);
-			if (!imageUrl) throw new Error(`no image for "${title}"`);
+			const imageUrl = await findImage(answer, input);
 			await db.learnCard.create({
 				data: {
 					packId,
@@ -109,8 +114,11 @@ export async function runPictureGeneration(params: PictureGenerationParams): Pro
 			});
 		});
 		const results = await settleLimited(jobs, MAX_PARALLEL_LOOKUPS);
-		const failed = results.filter((r) => r.status === "rejected").length;
-		if (failed > 0) log.warn(`[${packId}] ${failed} items had no usable image`);
+		const missing = results.flatMap((r) =>
+			r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : [],
+		);
+		const failed = missing.length;
+		if (failed > 0) log.warn(`[${packId}] no usable image for: ${missing.join("; ")}`);
 		const saved = results.length - failed;
 		if (saved === 0) throw new Error("no images found for any item");
 		await db.learnPack.update({

@@ -1,6 +1,13 @@
 import { createLogger, getDb } from "@3roads/shared";
 import { Hono } from "hono";
-import { AuthError, beginLogin, completeLogin, connectionStatus, disconnect, getAccessToken } from "../services/chatgpt-auth.js";
+import {
+	AuthError,
+	beginLogin,
+	completeLogin,
+	connectionStatus,
+	disconnect,
+	getAccessToken,
+} from "../services/chatgpt-auth.js";
 import {
 	DEFAULT_MODEL,
 	DEFAULT_OPENROUTER_MODEL,

@@ -23,9 +23,16 @@ export function TeamAssignment({ players, isModerator, onSetTeam }: Props) {
 					<div className="text-xs font-bold mb-1">team A</div>
 					{teamA.map((p) => (
 						<div key={p.id} className="text-xs flex justify-between">
-							<span>{p.name}{p.isModerator ? " *" : ""}</span>
+							<span>
+								{p.name}
+								{p.isModerator ? " *" : ""}
+							</span>
 							{isModerator && (
-								<button type="button" onClick={() => onSetTeam(p.id, "b")} className="underline text-gray-500">
+								<button
+									type="button"
+									onClick={() => onSetTeam(p.id, "b")}
+									className="underline text-gray-500"
+								>
 									-&gt; B
 								</button>
 							)}
@@ -37,11 +44,18 @@ export function TeamAssignment({ players, isModerator, onSetTeam }: Props) {
 					{teamB.map((p) => (
 						<div key={p.id} className="text-xs flex justify-between">
 							{isModerator && (
-								<button type="button" onClick={() => onSetTeam(p.id, "a")} className="underline text-gray-500">
+								<button
+									type="button"
+									onClick={() => onSetTeam(p.id, "a")}
+									className="underline text-gray-500"
+								>
 									A &lt;-
 								</button>
 							)}
-							<span>{p.name}{p.isModerator ? " *" : ""}</span>
+							<span>
+								{p.name}
+								{p.isModerator ? " *" : ""}
+							</span>
 						</div>
 					))}
 				</div>

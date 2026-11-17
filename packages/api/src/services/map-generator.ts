@@ -1,6 +1,7 @@
 import { createLogger, getDb } from "@3roads/shared";
 import { sameAnswer } from "./generate-orchestrator.js";
 import { runLlmChatSimple } from "./llm-chat.js";
+import { num, parseJson, str } from "./llm-json.js";
 import { tidyAnswerBraces } from "./question-store.js";
 
 // Map packs: the model names the places in a category ("second largest city in each country"),
@@ -56,15 +57,6 @@ function frameBounds(frame: unknown, lat: number, lng: number): string | null {
 
 const SYSTEM_PROMPT =
 	"You are a geography quiz coach. You only state facts you are sure of. Output only valid JSON.";
-
-export function parseJson<T>(raw: string): T {
-	const match = raw.match(/\{[\s\S]*\}/);
-	if (!match) throw new Error("no JSON in response");
-	return JSON.parse(match[0]) as T;
-}
-
-export const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number.NaN);
-export const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
 	const rad = Math.PI / 180;

@@ -14,7 +14,15 @@ interface Props {
 }
 
 /** Room chat log. The input opens on Enter (handled by the page) and closes on send or Escape. */
-export function ChatPanel({ messages, currentPlayerId, open, onSend, onClose, onTyping, typing }: Props) {
+export function ChatPanel({
+	messages,
+	currentPlayerId,
+	open,
+	onSend,
+	onClose,
+	onTyping,
+	typing,
+}: Props) {
 	const [value, setValue] = useState("");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const logRef = useRef<HTMLDivElement>(null);

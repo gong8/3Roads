@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Clerk is an external service; render as a signed-in user.
 vi.mock("@clerk/react", () => ({
 	ClerkProvider: ({ children }: { children: ReactNode }) => children,
-	Show: ({ when, children }: { when: string; children: ReactNode }) => (when === "signed-in" ? children : null),
+	Show: ({ when, children }: { when: string; children: ReactNode }) =>
+		when === "signed-in" ? children : null,
 	SignIn: () => null,
 	UserButton: () => null,
 }));
@@ -18,10 +19,13 @@ describe("configurable deployment base path", () => {
 		window.history.replaceState(null, "", "/3roads/");
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => new Response(JSON.stringify([]), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			})),
+			vi.fn(
+				async () =>
+					new Response(JSON.stringify([]), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					}),
+			),
 		);
 	});
 
@@ -55,8 +59,9 @@ describe("configurable deployment base path", () => {
 			expect(document.querySelector("#root")?.textContent).toContain("no sets yet");
 		});
 
-		const playLink = Array.from(document.querySelectorAll("a"))
-			.find((link) => link.textContent === "play");
+		const playLink = Array.from(document.querySelectorAll("a")).find(
+			(link) => link.textContent === "play",
+		);
 		expect(playLink?.getAttribute("href")).toBe("/3roads/play");
 		playLink?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 		await vi.waitFor(() => {

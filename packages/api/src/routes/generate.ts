@@ -2,11 +2,16 @@ import { createLogger, getDb } from "@3roads/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import {
+	MAX_SET_QUESTIONS,
+	MAX_STYLE_LENGTH,
+	runPacketGenerations,
+} from "../services/generate-orchestrator.js";
 import { canUseModel, modelUnavailableMessage, streamLlmChat } from "../services/llm-chat.js";
-import { MAX_SET_QUESTIONS, MAX_STYLE_LENGTH, runPacketGenerations } from "../services/generate-orchestrator.js";
 
 /** Most packets one generate request can ask for. */
 const MAX_PACKETS = 5;
+
 import { startStream, subscribe } from "../services/stream-manager.js";
 import { currentUser } from "../services/user-auth.js";
 
@@ -55,7 +60,9 @@ generateRoutes.post("/stream", async (c) => {
 			model?: string;
 		}>();
 
-		log.info(`POST /generate/stream — params: theme="${body.theme}" tossupCount=${body.tossupCount} bonusCount=${body.bonusCount} difficulty="${body.difficulty}"`);
+		log.info(
+			`POST /generate/stream — params: theme="${body.theme}" tossupCount=${body.tossupCount} bonusCount=${body.bonusCount} difficulty="${body.difficulty}"`,
+		);
 
 		if (!(await canUseModel(user.id, body.model))) {
 			return c.json({ error: modelUnavailableMessage(body.model) }, 403);
@@ -63,7 +70,10 @@ generateRoutes.post("/stream", async (c) => {
 
 		if (!body.theme || (body.tossupCount === undefined && body.bonusCount === undefined)) {
 			log.warn("POST /generate/stream — missing required fields");
-			return c.json({ error: "theme and at least one of tossupCount/bonusCount are required" }, 400);
+			return c.json(
+				{ error: "theme and at least one of tossupCount/bonusCount are required" },
+				400,
+			);
 		}
 
 		const difficulty = body.difficulty || "Regular";
@@ -75,7 +85,9 @@ generateRoutes.post("/stream", async (c) => {
 			data: { name: body.theme, theme: body.theme, difficulty, ownerId: user.id },
 		});
 
-		log.info(`POST /generate/stream — created set ${set.id} theme="${body.theme}" tossups=${body.tossupCount} bonuses=${body.bonusCount}`);
+		log.info(
+			`POST /generate/stream — created set ${set.id} theme="${body.theme}" tossups=${body.tossupCount} bonuses=${body.bonusCount}`,
+		);
 
 		// Check for existing active stream
 		const existingStream = (await import("../services/stream-manager.js")).getStream(set.id);
@@ -149,7 +161,9 @@ Each bonus has:
 
 		startStream(set.id, cliStream);
 
-		log.info(`POST /generate/stream — CLI stream started, beginning SSE response for set ${set.id}`);
+		log.info(
+			`POST /generate/stream — CLI stream started, beginning SSE response for set ${set.id}`,
+		);
 
 		// Emit the setId as the first SSE event so the frontend knows which set was created
 		return streamSSE(c, async (sseStream) => {
@@ -163,12 +177,17 @@ Each bonus has:
 					try {
 						await sseStream.writeSSE({ data, event });
 					} catch (err) {
-						log.warn(`POST /generate/stream — client disconnected during SSE write for set ${set.id}`, err);
+						log.warn(
+							`POST /generate/stream — client disconnected during SSE write for set ${set.id}`,
+							err,
+						);
 					}
 				});
 
 				if (!handle) {
-					log.warn(`POST /generate/stream — no active stream handle for set ${set.id}, sending [DONE]`);
+					log.warn(
+						`POST /generate/stream — no active stream handle for set ${set.id}, sending [DONE]`,
+					);
 					await sseStream.writeSSE({ data: "[DONE]", event: "done" });
 					return;
 				}
@@ -182,10 +201,12 @@ Each bonus has:
 					handle.unsubscribe();
 					// Clean up if the set ended up with no questions
 					const db = getDb();
-					const counts = await db.questionSet.findUnique({
-						where: { id: set.id },
-						include: { _count: { select: { tossups: true, bonuses: true } } },
-					}).catch(() => null);
+					const counts = await db.questionSet
+						.findUnique({
+							where: { id: set.id },
+							include: { _count: { select: { tossups: true, bonuses: true } } },
+						})
+						.catch(() => null);
 					if (counts && counts._count.tossups === 0 && counts._count.bonuses === 0) {
 						log.warn(`POST /generate/stream — no questions generated for set ${set.id}, deleting`);
 						await db.questionSet.delete({ where: { id: set.id } }).catch(() => {});
@@ -227,7 +248,10 @@ generateRoutes.post("/", async (c) => {
 		}
 
 		if (!body.theme || (body.tossupCount === undefined && body.bonusCount === undefined)) {
-			return c.json({ error: "theme and at least one of tossupCount/bonusCount are required" }, 400);
+			return c.json(
+				{ error: "theme and at least one of tossupCount/bonusCount are required" },
+				400,
+			);
 		}
 
 		const difficulty = body.difficulty || "Regular High School";

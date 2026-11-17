@@ -8,7 +8,13 @@ interface Props {
 	disabled?: boolean;
 }
 
-export function AnswerInput({ onSubmit, onTyping, timeMs, label = "your answer", disabled = false }: Props) {
+export function AnswerInput({
+	onSubmit,
+	onTyping,
+	timeMs,
+	label = "your answer",
+	disabled = false,
+}: Props) {
 	const [value, setValue] = useState("");
 	const [remaining, setRemaining] = useState(timeMs);
 	const inputRef = useRef<HTMLInputElement>(null);

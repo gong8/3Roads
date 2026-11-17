@@ -1,5 +1,7 @@
 import { createLogger, getDb } from "@3roads/shared";
 import { runLlmChat, runLlmChatSimple } from "./llm-chat.js";
+import { parseJson, parseJsonArray } from "./llm-json.js";
+import { wikipediaImage } from "./wikipedia.js";
 
 const log = createLogger("api:orchestrator");
 
@@ -20,7 +22,10 @@ export function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /** Like Promise.allSettled over thunks, but with at most `limit` running at once. */
-export async function settleLimited<T>(jobs: (() => Promise<T>)[], limit: number): Promise<PromiseSettledResult<T>[]> {
+export async function settleLimited<T>(
+	jobs: (() => Promise<T>)[],
+	limit: number,
+): Promise<PromiseSettledResult<T>[]> {
 	const results: PromiseSettledResult<T>[] = new Array(jobs.length);
 	let next = 0;
 	const worker = async () => {
@@ -45,7 +50,7 @@ const SYSTEM_PROMPT_SUFFIX = [
 	"- NEVER include the answer word, any variant of it, or anything that sounds like it ANYWHERE in the question text. Replace it with a placeholder like 'this country', 'this author', 'this element', 'this work', 'this region', etc. as appropriate. The answer must not be nameable from any word in the question itself.",
 	"- NEVER write clues that transparently give away the answer through etymology, word games, or trivial restatement.",
 	"- Every tossup must be strictly pyramidal: hardest clues first, (*) placed immediately before the first word that gives the answer away (1/3-1/2 through), giveaway last.",
-	"- In every answer field, wrap the part a player MUST say in {curly braces}; everything outside the braces is optional. Brace only the distinctive name; generic descriptor words like River, Lake, Mount, Strait of, Battle of, line, a first name, or a territorial qualifier like \"of England\" stay OUTSIDE the braces. Examples: \"{Ganges} River\", \"Lake {Baikal}\", \"Strait of {Gibraltar}\", \"{Bakerloo} line\", \"Johann Sebastian {Bach}\", \"{Ely}, Cambridgeshire\", \"Battle of {Hastings}\", \"{James I} of England\". Dates and years stay outside the braces: \"{Chilean coup} of 1973\", \"Battle of {Hastings}\". A compound name whose first part is what people actually say braces only that part: \"{CRISPR}-Cas9\", \"{Hubble} Space Telescope\". Brace the whole answer only when every word is essential: \"{France}\", \"{mitochondria}\", \"{The Great Gatsby}\". Add common alternative names and phrasings as accepts, e.g. \"{Fibonacci} sequence [accept {Fibonacci} series or {Fibonacci} numbers]\". Alternatives go in square brackets and get braces too: \"{DNA} [accept {deoxyribonucleic acid}]\".",
+	'- In every answer field, wrap the part a player MUST say in {curly braces}; everything outside the braces is optional. Brace only the distinctive name; generic descriptor words like River, Lake, Mount, Strait of, Battle of, line, a first name, or a territorial qualifier like "of England" stay OUTSIDE the braces. Examples: "{Ganges} River", "Lake {Baikal}", "Strait of {Gibraltar}", "{Bakerloo} line", "Johann Sebastian {Bach}", "{Ely}, Cambridgeshire", "Battle of {Hastings}", "{James I} of England". Dates and years stay outside the braces: "{Chilean coup} of 1973", "Battle of {Hastings}". A compound name whose first part is what people actually say braces only that part: "{CRISPR}-Cas9", "{Hubble} Space Telescope". Brace the whole answer only when every word is essential: "{France}", "{mitochondria}", "{The Great Gatsby}". Add common alternative names and phrasings as accepts, e.g. "{Fibonacci} sequence [accept {Fibonacci} series or {Fibonacci} numbers]". Alternatives go in square brackets and get braces too: "{DNA} [accept {deoxyribonucleic acid}]".',
 ].join("\n");
 
 /** Compare answers loosely: "{Strait of Gibraltar}" and "the strait of gibraltar" are the same answer. */
@@ -81,13 +86,20 @@ Difficulty is set by the clues, not just the answer. The better known the answer
 
 /** What each difficulty means for a tossup's lead-in, power and giveaway, and for a bonus's three parts. */
 const DIFFICULTY_PROFILES: Record<string, string> = {
-	"Middle School": "Lead-in: a fact a keen middle schooler might know. Giveaway: classroom knowledge everyone has. Bonus parts: nearly every team gets the easy part, most get the hard one.",
-	"Easy High School": "Lead-in: a fact from a good textbook chapter on the topic. Giveaway: common knowledge. Bonus parts: easy ~95% of teams, medium ~60%, hard ~30%.",
-	"Regular High School": "Lead-in: a specific fact that only well-read high school players know. Power: a fact strong players recognise. Giveaway: something every regular player knows. Bonus parts: easy ~90%, medium ~50%, hard ~20%.",
-	"Hard High School": "Lead-in: a detail from beyond the high school curriculum that only the best high school players in this subject know. Giveaway: standard textbook knowledge. Bonus parts: easy ~85%, medium ~40%, hard ~15%.",
-	"Easy College": "Lead-in: a detail a strong college player who studies this subject would know, but most would not. Power: facts from an undergraduate course on the topic. Giveaway: something any college quiz player knows. Bonus parts: easy ~90%, medium ~50%, hard ~20%.",
-	"Regular College": "Lead-in: a deep cut that perhaps one player in twenty who specialises in this subject would know: a minor work, a named secondary figure, a specific study, experiment, court case, passage or technical detail. Middle clues: facts from upper-level undergraduate study of the topic, still beyond most players. Power: only strong specialists have buzzed by this point. Giveaway: a fact a typical college quiz player knows, which may still be beyond the general public. Bonus parts: easy ~80% of teams, medium ~40%, hard ~10%.",
-	"Hard College": "Lead-in: a fact almost nobody in the room knows: graduate-level or archival detail. Power: deep specialist knowledge. Giveaway: a fact strong college players know, not a general-knowledge fact. Bonus parts: easy ~70%, medium ~30%, hard ~5%.",
+	"Middle School":
+		"Lead-in: a fact a keen middle schooler might know. Giveaway: classroom knowledge everyone has. Bonus parts: nearly every team gets the easy part, most get the hard one.",
+	"Easy High School":
+		"Lead-in: a fact from a good textbook chapter on the topic. Giveaway: common knowledge. Bonus parts: easy ~95% of teams, medium ~60%, hard ~30%.",
+	"Regular High School":
+		"Lead-in: a specific fact that only well-read high school players know. Power: a fact strong players recognise. Giveaway: something every regular player knows. Bonus parts: easy ~90%, medium ~50%, hard ~20%.",
+	"Hard High School":
+		"Lead-in: a detail from beyond the high school curriculum that only the best high school players in this subject know. Giveaway: standard textbook knowledge. Bonus parts: easy ~85%, medium ~40%, hard ~15%.",
+	"Easy College":
+		"Lead-in: a detail a strong college player who studies this subject would know, but most would not. Power: facts from an undergraduate course on the topic. Giveaway: something any college quiz player knows. Bonus parts: easy ~90%, medium ~50%, hard ~20%.",
+	"Regular College":
+		"Lead-in: a deep cut that perhaps one player in twenty who specialises in this subject would know: a minor work, a named secondary figure, a specific study, experiment, court case, passage or technical detail. Middle clues: facts from upper-level undergraduate study of the topic, still beyond most players. Power: only strong specialists have buzzed by this point. Giveaway: a fact a typical college quiz player knows, which may still be beyond the general public. Bonus parts: easy ~80% of teams, medium ~40%, hard ~10%.",
+	"Hard College":
+		"Lead-in: a fact almost nobody in the room knows: graduate-level or archival detail. Power: deep specialist knowledge. Giveaway: a fact strong college players know, not a general-knowledge fact. Bonus parts: easy ~70%, medium ~30%, hard ~5%.",
 	Open: "Lead-in: expert-level, research-literature detail. Even the middle clues are beyond nearly all players. Giveaway: something a serious, experienced quiz player knows. Bonus parts: easy ~60%, medium ~25%, hard rarely converted.",
 };
 
@@ -120,7 +132,12 @@ The style changes the FORMAT, never the DIFFICULTY. Clues must still be calibrat
 `;
 }
 
-function buildTossupSystemPrompt(setId: string, difficulty: string, theme: string, style?: string): string {
+function buildTossupSystemPrompt(
+	setId: string,
+	difficulty: string,
+	theme: string,
+	style?: string,
+): string {
 	return `You are an expert quiz bowl question writer producing competition-quality academic questions.
 
 Set ID: ${setId}
@@ -156,7 +173,12 @@ Example — answer "sandwich":
 ${styleSection(style)}${SYSTEM_PROMPT_SUFFIX}`;
 }
 
-function buildBonusSystemPrompt(setId: string, difficulty: string, theme: string, style?: string): string {
+function buildBonusSystemPrompt(
+	setId: string,
+	difficulty: string,
+	theme: string,
+	style?: string,
+): string {
 	return `You are an expert quiz bowl question writer producing competition-quality academic questions.
 
 Set ID: ${setId}
@@ -182,31 +204,6 @@ ${styleSection(style)}${SYSTEM_PROMPT_SUFFIX}`;
 }
 
 // -- Wikipedia picture tossup generation --
-
-const WIKI_API = "https://en.wikipedia.org/api/rest_v1/page/summary";
-
-interface WikiSummary {
-	title: string;
-	thumbnail?: { source: string };
-	originalimage?: { source: string };
-	description?: string;
-	extract?: string;
-}
-
-async function fetchWikiImage(title: string): Promise<string | null> {
-	try {
-		const res = await fetch(`${WIKI_API}/${encodeURIComponent(title)}`, {
-			headers: { "User-Agent": "3Roads-QuizBowl/1.0" },
-		});
-		if (!res.ok) return null;
-		const data = await res.json() as WikiSummary;
-		// Prefer thumbnail (already a compressed derivative served by Wikipedia's CDN).
-		// Only fall back to originalimage if no thumbnail exists.
-		return data.thumbnail?.source ?? data.originalimage?.source ?? null;
-	} catch {
-		return null;
-	}
-}
 
 interface PictureTopic {
 	title: string;
@@ -237,12 +234,15 @@ async function generatePictureTossups(params: {
 
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS && collected.length < count; attempt++) {
 		const needed = count - collected.length;
-		log.info(`[${setId}] Picture generation attempt ${attempt}/${MAX_ATTEMPTS}: requesting ${needed} topics`);
+		log.info(
+			`[${setId}] Picture generation attempt ${attempt}/${MAX_ATTEMPTS}: requesting ${needed} topics`,
+		);
 
 		const excluded = [...excludeAnswers, ...usedTitles];
-		const excludeClause = excluded.length > 0
-			? `\nDo NOT generate topics for any of these subjects, which are already used elsewhere in the set: ${excluded.join(", ")}.`
-			: "";
+		const excludeClause =
+			excluded.length > 0
+				? `\nDo NOT generate topics for any of these subjects, which are already used elsewhere in the set: ${excluded.join(", ")}.`
+				: "";
 
 		const prompt = `Generate exactly ${needed} Wikipedia article titles for picture quiz questions that fit the theme "${theme}" at "${difficulty}" difficulty.${excludeClause}
 
@@ -283,18 +283,20 @@ Output ONLY a JSON array, no markdown. Example:
 				userId,
 				onCost,
 			});
-			const cleaned = raw.replace(/```[a-z]*\n?/gi, "").trim();
-			const parsed = JSON.parse(cleaned) as PictureTopic[];
-			if (!Array.isArray(parsed)) throw new Error("Not an array");
-			topics = parsed
+			topics = parseJsonArray<PictureTopic>(raw)
 				.filter((t) => {
 					const clash = excludeAnswers.find((a) => sameAnswer(a, t.title));
-					if (clash) log.warn(`[${setId}] Dropping picture topic "${t.title}" — duplicates set answer "${clash}"`);
+					if (clash)
+						log.warn(
+							`[${setId}] Dropping picture topic "${t.title}" — duplicates set answer "${clash}"`,
+						);
 					return !clash;
 				})
 				.slice(0, needed);
 		} catch (err) {
-			log.error(`[${setId}] Picture topic generation failed (attempt ${attempt}): ${err instanceof Error ? err.message : err}`);
+			log.error(
+				`[${setId}] Picture topic generation failed (attempt ${attempt}): ${err instanceof Error ? err.message : err}`,
+			);
 			break;
 		}
 
@@ -303,13 +305,15 @@ Output ONLY a JSON array, no markdown. Example:
 		const results = await Promise.all(
 			topics.map(async (t) => {
 				usedTitles.add(t.title);
-				const imageUrl = await fetchWikiImage(t.title);
+				const imageUrl = await wikipediaImage(t.title).catch(() => null);
 				return imageUrl ? { ...t, imageUrl } : null;
 			}),
 		);
 
 		const valid = results.filter((r): r is PictureTopic & { imageUrl: string } => r !== null);
-		log.info(`[${setId}] Picture attempt ${attempt}: ${valid.length}/${topics.length} topics have images`);
+		log.info(
+			`[${setId}] Picture attempt ${attempt}: ${valid.length}/${topics.length} topics have images`,
+		);
 		collected.push(...valid);
 	}
 
@@ -337,7 +341,11 @@ Output ONLY a JSON array, no markdown. Example:
 /** Last line of defence: a set must never contain two tossups with the same answer. Keeps the earliest. */
 async function removeDuplicateTossups(setId: string): Promise<void> {
 	const db = getDb();
-	const tossups = await db.tossup.findMany({ where: { setId }, orderBy: { createdAt: "asc" }, select: { id: true, answer: true } });
+	const tossups = await db.tossup.findMany({
+		where: { setId },
+		orderBy: { createdAt: "asc" },
+		select: { id: true, answer: true },
+	});
 	const kept: string[] = [];
 	const duplicateIds: string[] = [];
 	for (const t of tossups) {
@@ -369,11 +377,18 @@ export function shuffle<T>(arr: T[]): T[] {
 
 /** "{Ganges} River [accept Ganga]" → "Ganges River": the answer itself, for prompts and comparisons. */
 export function plainAnswer(answer: string): string {
-	return answer.replace(/\s*\[[^\]]*\]/g, "").replace(/[{}]/g, "").trim();
+	return answer
+		.replace(/\s*\[[^\]]*\]/g, "")
+		.replace(/[{}]/g, "")
+		.trim();
 }
 
 /** Answers in recent sets on this theme the user can see, so a new packet doesn't repeat them. */
-async function answersOnTheme(theme: string, userId: string, skipSetIds: string[]): Promise<string[]> {
+async function answersOnTheme(
+	theme: string,
+	userId: string,
+	skipSetIds: string[],
+): Promise<string[]> {
 	const db = getDb();
 	const key = theme.trim().toLowerCase();
 	// SQLite has no case-insensitive equals in Prisma, so match themes here; the set table is small
@@ -389,9 +404,14 @@ async function answersOnTheme(theme: string, userId: string, skipSetIds: string[
 	if (setIds.length === 0) return [];
 	const [tossups, parts] = await Promise.all([
 		db.tossup.findMany({ where: { setId: { in: setIds } }, select: { answer: true } }),
-		db.bonusPart.findMany({ where: { bonus: { setId: { in: setIds } } }, select: { answer: true } }),
+		db.bonusPart.findMany({
+			where: { bonus: { setId: { in: setIds } } },
+			select: { answer: true },
+		}),
 	]);
-	const answers = [...new Set([...tossups, ...parts].map((a) => plainAnswer(a.answer)).filter(Boolean))];
+	const answers = [
+		...new Set([...tossups, ...parts].map((a) => plainAnswer(a.answer)).filter(Boolean)),
+	];
 	return answers.slice(0, MAX_AVOIDED_ANSWERS);
 }
 
@@ -399,16 +419,46 @@ async function answersOnTheme(theme: string, userId: string, skipSetIds: string[
 const GENERAL_KNOWLEDGE_MIX: { subject: string; per20: number; areas: string[] }[] = [
 	{ subject: "History", per20: 4, areas: ["British history", "European history", "world history"] },
 	{ subject: "Literature", per20: 4, areas: ["drama", "poetry", "novels", "classics"] },
-	{ subject: "Science", per20: 4, areas: ["biology", "chemistry", "physics", "mathematics", "computer science"] },
-	{ subject: "Fine Arts", per20: 2, areas: ["classical music", "opera", "painting", "sculpture", "architecture"] },
+	{
+		subject: "Science",
+		per20: 4,
+		areas: ["biology", "chemistry", "physics", "mathematics", "computer science"],
+	},
+	{
+		subject: "Fine Arts",
+		per20: 2,
+		areas: ["classical music", "opera", "painting", "sculpture", "architecture"],
+	},
 	{ subject: "Religion", per20: 1, areas: ["sacred texts", "religious history", "world beliefs"] },
-	{ subject: "Mythology", per20: 1, areas: ["Greek and Roman myth", "Norse myth", "Egyptian myth", "world myths"] },
+	{
+		subject: "Mythology",
+		per20: 1,
+		areas: ["Greek and Roman myth", "Norse myth", "Egyptian myth", "world myths"],
+	},
 	{ subject: "Philosophy", per20: 1, areas: ["philosophical movements", "philosophers"] },
-	{ subject: "Social Science", per20: 1, areas: ["economics", "psychology", "sociology", "linguistics", "anthropology"] },
-	{ subject: "Pop Culture", per20: 1, areas: ["film", "television", "sports", "video games", "contemporary music"] },
-	{ subject: "Geography", per20: 1, areas: ["world geography", "current events", "miscellaneous academic"] },
+	{
+		subject: "Social Science",
+		per20: 1,
+		areas: ["economics", "psychology", "sociology", "linguistics", "anthropology"],
+	},
+	{
+		subject: "Pop Culture",
+		per20: 1,
+		areas: ["film", "television", "sports", "video games", "contemporary music"],
+	},
+	{
+		subject: "Geography",
+		per20: 1,
+		areas: ["world geography", "current events", "miscellaneous academic"],
+	},
 ];
-const GENERAL_KNOWLEDGE_THEMES = new Set(["general knowledge", "general", "gk", "trivia", "general trivia"]);
+const GENERAL_KNOWLEDGE_THEMES = new Set([
+	"general knowledge",
+	"general",
+	"gk",
+	"trivia",
+	"general trivia",
+]);
 /** Candidate answers asked for per general knowledge slot; the code picks one at random. */
 const CANDIDATES_PER_SLOT = 3;
 
@@ -422,7 +472,8 @@ function randomItem<T>(arr: T[]): T {
 
 /** "Literature: poetry"-style slots for `count` questions: whole shares of the mix, the rest drawn by weight. */
 function generalKnowledgeSlots(count: number): string[] {
-	const slot = (m: (typeof GENERAL_KNOWLEDGE_MIX)[number]) => `${m.subject}: ${randomItem(m.areas)}`;
+	const slot = (m: (typeof GENERAL_KNOWLEDGE_MIX)[number]) =>
+		`${m.subject}: ${randomItem(m.areas)}`;
 	const slots: string[] = [];
 	for (const m of GENERAL_KNOWLEDGE_MIX) {
 		for (let i = 0; i < Math.floor((count * m.per20) / 20); i++) slots.push(slot(m));
@@ -461,10 +512,21 @@ async function planAnswers(params: {
 	onCost?: (usd: number) => void;
 }): Promise<PlannedAnswers> {
 	if (isGeneralKnowledge(params.theme)) return planGeneralKnowledge(params);
-	const { theme, difficulty, style, tossupCount, bonusCount, excludeAnswers = [], model, userId, onCost } = params;
-	const excludeClause = excludeAnswers.length > 0
-		? `\nThese answers have already been used, so do NOT use any of them or anything about the same specific subject: ${excludeAnswers.join("; ")}.`
-		: "";
+	const {
+		theme,
+		difficulty,
+		style,
+		tossupCount,
+		bonusCount,
+		excludeAnswers = [],
+		model,
+		userId,
+		onCost,
+	} = params;
+	const excludeClause =
+		excludeAnswers.length > 0
+			? `\nThese answers have already been used, so do NOT use any of them or anything about the same specific subject: ${excludeAnswers.join("; ")}.`
+			: "";
 	// The style can decide what kind of thing an answer is (a theorem, a date, a person)
 	const styleClause = style
 		? `
@@ -488,16 +550,12 @@ Output ONLY the JSON object, no other text, no markdown fences.`;
 		onCost,
 	});
 
-	const jsonMatch = planResult.match(/\{[\s\S]*\}/);
-	if (!jsonMatch) throw new Error("Answer planning failed: no JSON found in response");
+	const plan = parseJson<{ tossup_answers?: string[]; bonus_answers?: string[] }>(planResult);
 
-	const plan = JSON.parse(jsonMatch[0]) as {
-		tossup_answers: string[];
-		bonus_answers: string[];
-	};
-
-	if (!plan.tossup_answers?.length && tossupCount > 0) throw new Error("Answer planning returned no tossup answers");
-	if (!plan.bonus_answers?.length && bonusCount > 0) throw new Error("Answer planning returned no bonus answers");
+	if (!plan.tossup_answers?.length && tossupCount > 0)
+		throw new Error("Answer planning returned no tossup answers");
+	if (!plan.bonus_answers?.length && bonusCount > 0)
+		throw new Error("Answer planning returned no bonus answers");
 
 	// Pick at random from the candidates, skipping any the plan slipped in that are already used
 	// (or already picked), so a repeat costs a candidate rather than a slot
@@ -520,15 +578,29 @@ Output ONLY the JSON object, no other text, no markdown fences.`;
  * General knowledge: each question gets a subject slot from the fixed mix, the model suggests a
  * few answers per slot, and the code picks one at random.
  */
-async function planGeneralKnowledge(params: Parameters<typeof planAnswers>[0]): Promise<PlannedAnswers> {
-	const { difficulty, style, tossupCount, bonusCount, excludeAnswers = [], model, userId, onCost } = params;
+async function planGeneralKnowledge(
+	params: Parameters<typeof planAnswers>[0],
+): Promise<PlannedAnswers> {
+	const {
+		difficulty,
+		style,
+		tossupCount,
+		bonusCount,
+		excludeAnswers = [],
+		model,
+		userId,
+		onCost,
+	} = params;
 	const tossupSlots = generalKnowledgeSlots(tossupCount);
 	const bonusSlots = generalKnowledgeSlots(bonusCount);
 	const numbered = (slots: string[]) => slots.map((s, i) => `${i + 1}. ${s}`).join("\n");
-	const excludeClause = excludeAnswers.length > 0
-		? `\nThese answers have already been used, so do NOT use any of them or anything about the same specific subject: ${excludeAnswers.join("; ")}.`
+	const excludeClause =
+		excludeAnswers.length > 0
+			? `\nThese answers have already been used, so do NOT use any of them or anything about the same specific subject: ${excludeAnswers.join("; ")}.`
+			: "";
+	const styleClause = style
+		? `\nThe questions will be written in this style: "${style}". Pick answers that suit it.`
 		: "";
-	const styleClause = style ? `\nThe questions will be written in this style: "${style}". Pick answers that suit it.` : "";
 	const prompt = `For each numbered slot below, suggest ${CANDIDATES_PER_SLOT} different answers that fit its subject, for quiz bowl questions at ${difficulty} difficulty. Any suitable answer in the subject will do: pick freely across periods and regions rather than the most famous examples (for "Literature: poetry", any poet or poem, not just Shakespeare's sonnets).
 All answers must be distinct, and no two slots may be about the same specific subject.${styleClause}${excludeClause}
 
@@ -547,9 +619,7 @@ Output ONLY a JSON object {"tossups": [[...], ...], "bonuses": [[...], ...]} wit
 		userId,
 		onCost,
 	});
-	const jsonMatch = raw.match(/\{[\s\S]*\}/);
-	if (!jsonMatch) throw new Error("Answer planning failed: no JSON found in response");
-	const plan = JSON.parse(jsonMatch[0]) as { tossups?: unknown[]; bonuses?: unknown[] };
+	const plan = parseJson<{ tossups?: unknown[]; bonuses?: unknown[] }>(raw);
 
 	const subjects = new Map<string, string>();
 	const taken: string[] = [];
@@ -560,7 +630,9 @@ Output ONLY a JSON object {"tossups": [[...], ...], "bonuses": [[...], ...]} wit
 			const options = Array.isArray(candidates?.[i]) ? (candidates[i] as unknown[]) : [];
 			const answer = shuffle(options).find(
 				(a): a is string =>
-					typeof a === "string" && !!a.trim() && ![...excludeAnswers, ...taken].some((used) => sameAnswer(used, a)),
+					typeof a === "string" &&
+					!!a.trim() &&
+					![...excludeAnswers, ...taken].some((used) => sameAnswer(used, a)),
 			);
 			if (!answer) return;
 			answers.push(answer);
@@ -571,8 +643,10 @@ Output ONLY a JSON object {"tossups": [[...], ...], "bonuses": [[...], ...]} wit
 	};
 	const tossupAnswers = fill(tossupSlots, plan.tossups);
 	const bonusAnswers = fill(bonusSlots, plan.bonuses);
-	if (tossupAnswers.length === 0 && tossupCount > 0) throw new Error("Answer planning returned no tossup answers");
-	if (bonusAnswers.length === 0 && bonusCount > 0) throw new Error("Answer planning returned no bonus answers");
+	if (tossupAnswers.length === 0 && tossupCount > 0)
+		throw new Error("Answer planning returned no tossup answers");
+	if (bonusAnswers.length === 0 && bonusCount > 0)
+		throw new Error("Answer planning returned no bonus answers");
 	return { tossupAnswers, bonusAnswers, subjects };
 }
 
@@ -589,8 +663,22 @@ function writeJobs(params: {
 	userId: string;
 	onCost?: (usd: number) => void;
 }): (() => Promise<unknown>)[] {
-	const { setId, theme, difficulty, style, tossupAnswers, bonusAnswers, subjects, model, userId, onCost } = params;
-	const withSubject = (a: string) => (subjects?.has(a) ? `${a} (subject: ${subjects.get(a)}; use it for category and subcategory)` : a);
+	const {
+		setId,
+		theme,
+		difficulty,
+		style,
+		tossupAnswers,
+		bonusAnswers,
+		subjects,
+		model,
+		userId,
+		onCost,
+	} = params;
+	const withSubject = (a: string) =>
+		subjects?.has(a)
+			? `${a} (subject: ${subjects.get(a)}; use it for category and subcategory)`
+			: a;
 	const jobs: (() => Promise<unknown>)[] = [];
 
 	for (const batch of chunk(tossupAnswers, TOSSUPS_PER_BATCH)) {
@@ -634,7 +722,12 @@ function jobErrors(results: PromiseSettledResult<unknown>[]): string[] {
 	for (const r of results) {
 		if (r.status === "rejected") {
 			errors.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
-		} else if (r.value && typeof r.value === "object" && "ok" in r.value && !(r.value as { ok: boolean }).ok) {
+		} else if (
+			r.value &&
+			typeof r.value === "object" &&
+			"ok" in r.value &&
+			!(r.value as { ok: boolean }).ok
+		) {
 			errors.push((r.value as { error?: string }).error || "Unknown CLI error");
 		}
 	}
@@ -660,7 +753,10 @@ export async function generateMore(params: {
 	const { setId } = params;
 	// planAnswers already leaves out the used answers
 	const { tossupAnswers, bonusAnswers, subjects } = await planAnswers(params);
-	const results = await settleLimited(writeJobs({ ...params, tossupAnswers, bonusAnswers, subjects }), MAX_PARALLEL_CALLS);
+	const results = await settleLimited(
+		writeJobs({ ...params, tossupAnswers, bonusAnswers, subjects }),
+		MAX_PARALLEL_CALLS,
+	);
 	await removeDuplicateTossups(setId);
 	return jobErrors(results);
 }
@@ -702,22 +798,47 @@ export async function runGeneration(params: {
 		});
 
 		// Phase 1: Answer Planning (regular tossups + bonuses)
-		log.info(`[${setId}] Phase 1: generating answer plan (${writtenTossupCount} written tossups, ${bonusCount} bonuses, ${pictureCount} picture)`);
+		log.info(
+			`[${setId}] Phase 1: generating answer plan (${writtenTossupCount} written tossups, ${bonusCount} bonuses, ${pictureCount} picture)`,
+		);
 
 		let jobs: (() => Promise<unknown>)[] = [];
 		const plannedAnswers: string[] = [];
 
 		if (writtenTossupCount > 0 || bonusCount > 0) {
 			const { tossupAnswers, bonusAnswers, subjects } = await planAnswers({
-				theme, difficulty, style, tossupCount: writtenTossupCount, bonusCount, excludeAnswers, model, userId, onCost,
+				theme,
+				difficulty,
+				style,
+				tossupCount: writtenTossupCount,
+				bonusCount,
+				excludeAnswers,
+				model,
+				userId,
+				onCost,
 			});
 			plannedAnswers.push(...tossupAnswers, ...bonusAnswers);
 
-			log.info(`[${setId}] Phase 1 complete: ${tossupAnswers.length} tossup answers, ${bonusAnswers.length} bonus answers`);
+			log.info(
+				`[${setId}] Phase 1 complete: ${tossupAnswers.length} tossup answers, ${bonusAnswers.length} bonus answers`,
+			);
 
 			// Phase 2: Parallel Question Writing, in batches
-			log.info(`[${setId}] Phase 2: writing questions in batches of ${TOSSUPS_PER_BATCH} tossups / ${BONUSES_PER_BATCH} bonuses`);
-			jobs = writeJobs({ setId, theme, difficulty, style, tossupAnswers, bonusAnswers, subjects, model, userId, onCost });
+			log.info(
+				`[${setId}] Phase 2: writing questions in batches of ${TOSSUPS_PER_BATCH} tossups / ${BONUSES_PER_BATCH} bonuses`,
+			);
+			jobs = writeJobs({
+				setId,
+				theme,
+				difficulty,
+				style,
+				tossupAnswers,
+				bonusAnswers,
+				subjects,
+				model,
+				userId,
+				onCost,
+			});
 		}
 
 		onPlanned?.(plannedAnswers);
@@ -725,7 +846,16 @@ export async function runGeneration(params: {
 		// Picture tossups go first in the queue: they retry internally and take the longest
 		if (pictureCount > 0) {
 			jobs.unshift(() =>
-				generatePictureTossups({ setId, count: pictureCount, theme, difficulty, excludeAnswers: [...excludeAnswers, ...plannedAnswers], userId, model, onCost }),
+				generatePictureTossups({
+					setId,
+					count: pictureCount,
+					theme,
+					difficulty,
+					excludeAnswers: [...excludeAnswers, ...plannedAnswers],
+					userId,
+					model,
+					onCost,
+				}),
 			);
 		}
 
@@ -738,7 +868,9 @@ export async function runGeneration(params: {
 			log.error(`[${setId}] Phase 2 errors: ${errors.join("; ")}`);
 			await db.questionSet.update({ where: { id: setId }, data: { status: "error", cost } });
 		} else {
-			log.info(`[${setId}] Generation complete${cost != null ? ` — cost=$${(cost as number).toFixed(4)}` : ""}`);
+			log.info(
+				`[${setId}] Generation complete${cost != null ? ` — cost=$${(cost as number).toFixed(4)}` : ""}`,
+			);
 			await db.questionSet.update({ where: { id: setId }, data: { status: "complete", cost } });
 		}
 	} catch (err) {
@@ -764,12 +896,20 @@ export async function runGeneration(params: {
  * previous one has, avoiding everything already chosen (and recent sets on the same theme), so
  * the packets never share an answer; the writing itself runs in parallel.
  */
-export async function runPacketGenerations(runs: Parameters<typeof runGeneration>[0][]): Promise<void> {
+export async function runPacketGenerations(
+	runs: Parameters<typeof runGeneration>[0][],
+): Promise<void> {
 	if (runs.length === 0) return;
 	const { theme, userId } = runs[0];
 	// Earlier sets on this theme count as used too, so repeat runs keep finding new answers
-	const used = await answersOnTheme(theme, userId, runs.map((r) => r.setId)).catch((err) => {
-		log.warn(`Looking up earlier answers on "${theme}" failed: ${err instanceof Error ? err.message : err}`);
+	const used = await answersOnTheme(
+		theme,
+		userId,
+		runs.map((r) => r.setId),
+	).catch((err) => {
+		log.warn(
+			`Looking up earlier answers on "${theme}" failed: ${err instanceof Error ? err.message : err}`,
+		);
 		return [] as string[];
 	});
 	if (used.length > 0) log.info(`Avoiding ${used.length} answers from earlier "${theme}" sets`);

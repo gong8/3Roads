@@ -1,6 +1,7 @@
 import { createLogger, getDb } from "@3roads/shared";
 import { chunk, sameAnswer, settleLimited, shuffle } from "./generate-orchestrator.js";
 import { runLlmChatSimple } from "./llm-chat.js";
+import { parseJson } from "./llm-json.js";
 import { tidyAnswerBraces } from "./question-store.js";
 
 // Learn packets: hundreds of short "prompt -> answer" cards (painting -> artist, battle -> war)
@@ -57,12 +58,6 @@ const SYSTEM_PROMPT =
 	"You are a quiz bowl coach building flashcard drills. You only state facts you are sure of. Output only valid JSON.";
 
 const ANSWER_FORMAT = `Answer lines use quiz bowl brace format: wrap the part a player MUST say in {curly braces}; the rest is optional. Brace the name people actually use: "Vincent van {Gogh}", "Claude {Monet}", "{Napoleonic Wars}", "{Thirty Years' War}", "{Rembrandt} van Rijn". Add common alternatives in square brackets, braced too: "{Hundred Years' War} [accept {Edwardian War}]".`;
-
-function parseJson<T>(raw: string): T {
-	const match = raw.match(/\{[\s\S]*\}/);
-	if (!match) throw new Error("no JSON in response");
-	return JSON.parse(match[0]) as T;
-}
 
 /** The answers that cover the topic, most important first. */
 async function planAnswers(

@@ -10,13 +10,17 @@ function tidyAnswerBraces(answer: string): string {
 export function AnswerText({ answer }: { answer: string }) {
 	return (
 		<>
-			{tidyAnswerBraces(answer).split(/(\{[^}]*\})/).map((part, i) =>
-				part.startsWith("{") && part.endsWith("}") ? (
-					<u key={i} className="font-bold">{part.slice(1, -1)}</u>
-				) : (
-					part
-				),
-			)}
+			{tidyAnswerBraces(answer)
+				.split(/(\{[^}]*\})/)
+				.map((part, i) =>
+					part.startsWith("{") && part.endsWith("}") ? (
+						<u key={i} className="font-bold">
+							{part.slice(1, -1)}
+						</u>
+					) : (
+						part
+					),
+				)}
 		</>
 	);
 }

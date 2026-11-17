@@ -1,46 +1,340 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { DIFFICULTIES, difficultyLabel, ModelSelect, STYLE_PLACEHOLDER, useModelChoice } from "../components/ModelSelect";
+import {
+	DIFFICULTIES,
+	difficultyLabel,
+	ModelSelect,
+	STYLE_PLACEHOLDER,
+	useModelChoice,
+} from "../components/ModelSelect";
 import { useSets } from "../hooks/useSets";
 import { apiGet } from "../lib/api";
 
 const ADJECTIVES = [
-	"amber", "ancient", "arctic", "autumn", "azure", "bold", "brave", "bright", "bronze", "calm",
-	"candid", "cardinal", "casual", "clever", "coastal", "cobalt", "cosmic", "crisp", "crimson", "curious",
-	"daring", "dark", "dawnlit", "deft", "dense", "desert", "distant", "dusk", "dusty", "eager",
-	"early", "electric", "ember", "emerald", "epic", "feral", "fierce", "fiery", "fleet", "foggy",
-	"forest", "frosted", "gallant", "gilded", "glacial", "golden", "grand", "grave", "green", "grim",
-	"haunted", "hollow", "humble", "hungry", "icy", "idle", "indigo", "iron", "jade", "jagged",
-	"keen", "kind", "lanky", "large", "late", "lavender", "lean", "light", "lofty", "lone",
-	"loud", "loyal", "lunar", "lush", "marble", "mellow", "mighty", "misty", "modest", "mossy",
-	"murky", "mystic", "neon", "nimble", "noble", "nocturnal", "odd", "onyx", "open", "pale",
-	"patient", "pebbled", "pensive", "phantom", "plain", "polar", "primal", "proud", "quiet", "rapid",
-	"raven", "red", "regal", "remote", "restless", "rocky", "roving", "rugged", "russet", "rustic",
-	"sage", "sandy", "sapphire", "savage", "scarlet", "serene", "shadowed", "shaggy", "sharp", "silent",
-	"silver", "sleek", "slim", "slow", "small", "smoky", "snowy", "solar", "solemn", "spare",
-	"spectral", "speedy", "stark", "steady", "steep", "stony", "stormy", "strange", "sturdy", "subtle",
-	"sunlit", "swift", "tall", "tawny", "thorny", "tidal", "timber", "timid", "tiny", "tireless",
-	"tough", "tranquil", "twilight", "umber", "vast", "velvet", "verdant", "vibrant", "vigilant", "violet",
-	"wandering", "wary", "weathered", "wild", "windy", "wise", "wiry", "worn", "zealous", "zesty",
+	"amber",
+	"ancient",
+	"arctic",
+	"autumn",
+	"azure",
+	"bold",
+	"brave",
+	"bright",
+	"bronze",
+	"calm",
+	"candid",
+	"cardinal",
+	"casual",
+	"clever",
+	"coastal",
+	"cobalt",
+	"cosmic",
+	"crisp",
+	"crimson",
+	"curious",
+	"daring",
+	"dark",
+	"dawnlit",
+	"deft",
+	"dense",
+	"desert",
+	"distant",
+	"dusk",
+	"dusty",
+	"eager",
+	"early",
+	"electric",
+	"ember",
+	"emerald",
+	"epic",
+	"feral",
+	"fierce",
+	"fiery",
+	"fleet",
+	"foggy",
+	"forest",
+	"frosted",
+	"gallant",
+	"gilded",
+	"glacial",
+	"golden",
+	"grand",
+	"grave",
+	"green",
+	"grim",
+	"haunted",
+	"hollow",
+	"humble",
+	"hungry",
+	"icy",
+	"idle",
+	"indigo",
+	"iron",
+	"jade",
+	"jagged",
+	"keen",
+	"kind",
+	"lanky",
+	"large",
+	"late",
+	"lavender",
+	"lean",
+	"light",
+	"lofty",
+	"lone",
+	"loud",
+	"loyal",
+	"lunar",
+	"lush",
+	"marble",
+	"mellow",
+	"mighty",
+	"misty",
+	"modest",
+	"mossy",
+	"murky",
+	"mystic",
+	"neon",
+	"nimble",
+	"noble",
+	"nocturnal",
+	"odd",
+	"onyx",
+	"open",
+	"pale",
+	"patient",
+	"pebbled",
+	"pensive",
+	"phantom",
+	"plain",
+	"polar",
+	"primal",
+	"proud",
+	"quiet",
+	"rapid",
+	"raven",
+	"red",
+	"regal",
+	"remote",
+	"restless",
+	"rocky",
+	"roving",
+	"rugged",
+	"russet",
+	"rustic",
+	"sage",
+	"sandy",
+	"sapphire",
+	"savage",
+	"scarlet",
+	"serene",
+	"shadowed",
+	"shaggy",
+	"sharp",
+	"silent",
+	"silver",
+	"sleek",
+	"slim",
+	"slow",
+	"small",
+	"smoky",
+	"snowy",
+	"solar",
+	"solemn",
+	"spare",
+	"spectral",
+	"speedy",
+	"stark",
+	"steady",
+	"steep",
+	"stony",
+	"stormy",
+	"strange",
+	"sturdy",
+	"subtle",
+	"sunlit",
+	"swift",
+	"tall",
+	"tawny",
+	"thorny",
+	"tidal",
+	"timber",
+	"timid",
+	"tiny",
+	"tireless",
+	"tough",
+	"tranquil",
+	"twilight",
+	"umber",
+	"vast",
+	"velvet",
+	"verdant",
+	"vibrant",
+	"vigilant",
+	"violet",
+	"wandering",
+	"wary",
+	"weathered",
+	"wild",
+	"windy",
+	"wise",
+	"wiry",
+	"worn",
+	"zealous",
+	"zesty",
 ];
 
 const ANIMALS = [
-	"albatross", "alligator", "alpaca", "antelope", "armadillo", "badger", "bat", "bear", "beaver", "bison",
-	"boar", "bobcat", "buffalo", "bull", "capybara", "caracal", "cassowary", "cheetah", "chinchilla", "condor",
-	"cormorant", "cougar", "coyote", "crane", "crow", "dingo", "dolphin", "dormouse", "eagle", "echidna",
-	"eel", "egret", "elk", "falcon", "ferret", "finch", "flamingo", "fox", "frog", "gazelle",
-	"gecko", "gerbil", "gibbon", "gopher", "gorilla", "grackle", "grouse", "guanaco", "gull", "hawk",
-	"hedgehog", "heron", "hippo", "hornbill", "horse", "hyena", "ibis", "iguana", "impala", "jackal",
-	"jaguar", "jay", "jellyfish", "kestrel", "kingfisher", "kite", "kiwi", "koala", "komodo", "kookaburra",
-	"lemur", "leopard", "lion", "lizard", "llama", "lobster", "lynx", "macaw", "marmot", "meerkat",
-	"mink", "moose", "moth", "mule", "narwhal", "newt", "nightjar", "ocelot", "okapi", "osprey",
-	"otter", "owl", "panda", "panther", "parrot", "pelican", "penguin", "peregrine", "pheasant", "pika",
-	"piranha", "platypus", "porcupine", "puma", "python", "quail", "quokka", "rabbit", "raccoon", "raven",
-	"reindeer", "rhino", "roadrunner", "salamander", "seahorse", "seal", "serval", "shark", "skunk", "sloth",
-	"snail", "snake", "sparrow", "squid", "squirrel", "starling", "stork", "sturgeon", "swift", "tapir",
-	"teal", "termite", "tiger", "toad", "tortoise", "toucan", "viper", "vole", "vulture", "walrus",
-	"warthog", "wasp", "weasel", "whale", "wildcat", "wolf", "wolverine", "wombat", "woodpecker", "yak",
+	"albatross",
+	"alligator",
+	"alpaca",
+	"antelope",
+	"armadillo",
+	"badger",
+	"bat",
+	"bear",
+	"beaver",
+	"bison",
+	"boar",
+	"bobcat",
+	"buffalo",
+	"bull",
+	"capybara",
+	"caracal",
+	"cassowary",
+	"cheetah",
+	"chinchilla",
+	"condor",
+	"cormorant",
+	"cougar",
+	"coyote",
+	"crane",
+	"crow",
+	"dingo",
+	"dolphin",
+	"dormouse",
+	"eagle",
+	"echidna",
+	"eel",
+	"egret",
+	"elk",
+	"falcon",
+	"ferret",
+	"finch",
+	"flamingo",
+	"fox",
+	"frog",
+	"gazelle",
+	"gecko",
+	"gerbil",
+	"gibbon",
+	"gopher",
+	"gorilla",
+	"grackle",
+	"grouse",
+	"guanaco",
+	"gull",
+	"hawk",
+	"hedgehog",
+	"heron",
+	"hippo",
+	"hornbill",
+	"horse",
+	"hyena",
+	"ibis",
+	"iguana",
+	"impala",
+	"jackal",
+	"jaguar",
+	"jay",
+	"jellyfish",
+	"kestrel",
+	"kingfisher",
+	"kite",
+	"kiwi",
+	"koala",
+	"komodo",
+	"kookaburra",
+	"lemur",
+	"leopard",
+	"lion",
+	"lizard",
+	"llama",
+	"lobster",
+	"lynx",
+	"macaw",
+	"marmot",
+	"meerkat",
+	"mink",
+	"moose",
+	"moth",
+	"mule",
+	"narwhal",
+	"newt",
+	"nightjar",
+	"ocelot",
+	"okapi",
+	"osprey",
+	"otter",
+	"owl",
+	"panda",
+	"panther",
+	"parrot",
+	"pelican",
+	"penguin",
+	"peregrine",
+	"pheasant",
+	"pika",
+	"piranha",
+	"platypus",
+	"porcupine",
+	"puma",
+	"python",
+	"quail",
+	"quokka",
+	"rabbit",
+	"raccoon",
+	"raven",
+	"reindeer",
+	"rhino",
+	"roadrunner",
+	"salamander",
+	"seahorse",
+	"seal",
+	"serval",
+	"shark",
+	"skunk",
+	"sloth",
+	"snail",
+	"snake",
+	"sparrow",
+	"squid",
+	"squirrel",
+	"starling",
+	"stork",
+	"sturgeon",
+	"swift",
+	"tapir",
+	"teal",
+	"termite",
+	"tiger",
+	"toad",
+	"tortoise",
+	"toucan",
+	"viper",
+	"vole",
+	"vulture",
+	"walrus",
+	"warthog",
+	"wasp",
+	"weasel",
+	"whale",
+	"wildcat",
+	"wolf",
+	"wolverine",
+	"wombat",
+	"woodpecker",
+	"yak",
 ];
 
 function randomDefaultName(): string {
@@ -54,8 +348,23 @@ type PacketSource = "my-sets" | "all-packets" | "infinite";
 
 interface QbPacketData {
 	name: string;
-	tossups: { id: string; question: string; answer: string; powerMarkIndex: null; category: string; subcategory: string; difficulty: string }[];
-	bonuses: { id: string; leadin: string; category: string; subcategory: string; difficulty: string; parts: { partNum: number; text: string; answer: string; value: number }[] }[];
+	tossups: {
+		id: string;
+		question: string;
+		answer: string;
+		powerMarkIndex: null;
+		category: string;
+		subcategory: string;
+		difficulty: string;
+	}[];
+	bonuses: {
+		id: string;
+		leadin: string;
+		category: string;
+		subcategory: string;
+		difficulty: string;
+		parts: { partNum: number; text: string; answer: string; value: number }[];
+	}[];
 }
 
 export function Play() {
@@ -93,7 +402,11 @@ export function Play() {
 	const sets = useMemo(() => allSets?.filter((s) => s.status !== "generating"), [allSets]);
 
 	// Fetch QB Reader set list when "all packets" tab is active
-	const { data: qbSetsData, isLoading: qbSetsLoading, isError: qbSetsError } = useQuery({
+	const {
+		data: qbSetsData,
+		isLoading: qbSetsLoading,
+		isError: qbSetsError,
+	} = useQuery({
 		queryKey: ["qb-sets"],
 		queryFn: () => apiGet<{ sets: string[] }>("/qbreader/sets"),
 		enabled: packetSource === "all-packets",
@@ -103,7 +416,10 @@ export function Play() {
 	// Fetch num-packets when a set is selected
 	const { data: qbNumPacketsData, isLoading: qbNumPacketsLoading } = useQuery({
 		queryKey: ["qb-num-packets", qbSelectedSet],
-		queryFn: () => apiGet<{ numPackets: number }>(`/qbreader/num-packets?setName=${encodeURIComponent(qbSelectedSet)}`),
+		queryFn: () =>
+			apiGet<{ numPackets: number }>(
+				`/qbreader/num-packets?setName=${encodeURIComponent(qbSelectedSet)}`,
+			),
 		enabled: !!qbSelectedSet && packetSource === "all-packets",
 		staleTime: 10 * 60_000,
 	});
@@ -144,12 +460,21 @@ export function Play() {
 	const setHasBonuses = (selectedSet?.bonusCount ?? 0) > 0;
 
 	const handleCreate = async () => {
-		if (!name.trim()) { setError("enter a name"); return; }
+		if (!name.trim()) {
+			setError("enter a name");
+			return;
+		}
 		const msPerWord = Math.round(1000 / wordsPerSec);
 
 		if (packetSource === "infinite") {
-			if (!infiniteTheme.trim()) { setError("enter a theme"); return; }
-			if (!modelChoice.model || modelChoice.needsChatGPT) { setError("pick a model you can use"); return; }
+			if (!infiniteTheme.trim()) {
+				setError("enter a theme");
+				return;
+			}
+			if (!modelChoice.model || modelChoice.needsChatGPT) {
+				setError("pick a model you can use");
+				return;
+			}
 			navigate("/play/new", {
 				state: {
 					action: "create",
@@ -159,22 +484,45 @@ export function Play() {
 					leniency,
 					aiJudge,
 					readingSpeed: msPerWord,
-					infinite: { theme: infiniteTheme.trim(), difficulty: infiniteDifficulty, style: infiniteStyle.trim() || undefined, model: modelChoice.model },
+					infinite: {
+						theme: infiniteTheme.trim(),
+						difficulty: infiniteDifficulty,
+						style: infiniteStyle.trim() || undefined,
+						model: modelChoice.model,
+					},
 				},
 			});
 		} else if (packetSource === "my-sets") {
-			if (!selectedSetId) { setError("select a question set"); return; }
+			if (!selectedSetId) {
+				setError("select a question set");
+				return;
+			}
 			navigate("/play/new", {
-				state: { action: "create", questionSetId: selectedSetId, playerName: name.trim(), mode, ttsEnabled, includeBonuses: includeBonuses && setHasBonuses, leniency, aiJudge, readingSpeed: msPerWord },
+				state: {
+					action: "create",
+					questionSetId: selectedSetId,
+					playerName: name.trim(),
+					mode,
+					ttsEnabled,
+					includeBonuses: includeBonuses && setHasBonuses,
+					leniency,
+					aiJudge,
+					readingSpeed: msPerWord,
+				},
 			});
 		} else {
 			// All Packets: fetch the packet now, then navigate with the data
-			if (!qbSelectedSet) { setError("select a tournament set"); return; }
+			if (!qbSelectedSet) {
+				setError("select a tournament set");
+				return;
+			}
 			setError(null);
 
 			let packet: QbPacketData;
 			try {
-				packet = await apiGet<QbPacketData>(`/qbreader/packet?setName=${encodeURIComponent(qbSelectedSet)}&packetNumber=${qbPacketNumber}`);
+				packet = await apiGet<QbPacketData>(
+					`/qbreader/packet?setName=${encodeURIComponent(qbSelectedSet)}&packetNumber=${qbPacketNumber}`,
+				);
 			} catch {
 				setError("failed to fetch packet — check your connection and try again");
 				return;
@@ -202,8 +550,14 @@ export function Play() {
 	};
 
 	const handleJoin = () => {
-		if (!name.trim()) { setError("enter a name"); return; }
-		if (!roomCode.trim()) { setError("enter a room code"); return; }
+		if (!name.trim()) {
+			setError("enter a name");
+			return;
+		}
+		if (!roomCode.trim()) {
+			setError("enter a room code");
+			return;
+		}
 		navigate(`/play/${roomCode.trim().toUpperCase()}`, {
 			state: { action: "join", playerName: name.trim() },
 		});
@@ -212,10 +566,18 @@ export function Play() {
 	return (
 		<div>
 			<div className="flex gap-4 mb-4">
-				<button type="button" onClick={() => setTab("create")} className={tab === "create" ? "underline" : "text-gray-500"}>
+				<button
+					type="button"
+					onClick={() => setTab("create")}
+					className={tab === "create" ? "underline" : "text-gray-500"}
+				>
 					create room
 				</button>
-				<button type="button" onClick={() => setTab("join")} className={tab === "join" ? "underline" : "text-gray-500"}>
+				<button
+					type="button"
+					onClick={() => setTab("join")}
+					className={tab === "join" ? "underline" : "text-gray-500"}
+				>
 					join room
 				</button>
 			</div>
@@ -324,11 +686,14 @@ export function Play() {
 										))}
 									</div>
 								)}
-								{qbSearchOpen && qbSearch.trim() && qbFilteredSets.length === 0 && !qbSetsLoading && (
-									<div className="absolute z-10 top-full left-0 right-0 border border-black bg-white px-2 py-1 text-sm text-gray-400">
-										no matches
-									</div>
-								)}
+								{qbSearchOpen &&
+									qbSearch.trim() &&
+									qbFilteredSets.length === 0 &&
+									!qbSetsLoading && (
+										<div className="absolute z-10 top-full left-0 right-0 border border-black bg-white px-2 py-1 text-sm text-gray-400">
+											no matches
+										</div>
+									)}
 							</div>
 
 							{/* Packet number picker */}
@@ -363,7 +728,11 @@ export function Play() {
 											<button
 												type="button"
 												className="border border-black w-5 h-5 text-xs flex items-center justify-center hover:bg-black hover:text-white disabled:opacity-30"
-												onClick={() => setQbPacketNumber((n) => (qbNumPackets ? Math.min(qbNumPackets, n + 1) : n + 1))}
+												onClick={() =>
+													setQbPacketNumber((n) =>
+														qbNumPackets ? Math.min(qbNumPackets, n + 1) : n + 1,
+													)
+												}
 												disabled={qbNumPackets !== null && qbPacketNumber >= qbNumPackets}
 											>
 												+
@@ -381,7 +750,8 @@ export function Play() {
 					{packetSource === "infinite" && (
 						<>
 							<p className="mb-3 text-xs text-gray-500 max-w-xs">
-								questions are written as you play, a few ahead of the game. it keeps going until you end it, and everything written is saved as a set.
+								questions are written as you play, a few ahead of the game. it keeps going until you
+								end it, and everything written is saved as a set.
 							</p>
 							<div className="mb-3">
 								<label className="block text-xs text-gray-500 mb-1">theme</label>
@@ -395,7 +765,9 @@ export function Play() {
 								/>
 							</div>
 							<div className="mb-3">
-								<label className="block text-xs text-gray-500 mb-1">question style (optional)</label>
+								<label className="block text-xs text-gray-500 mb-1">
+									question style (optional)
+								</label>
 								<textarea
 									value={infiniteStyle}
 									onChange={(e) => setInfiniteStyle(e.target.value)}
@@ -413,7 +785,9 @@ export function Play() {
 									className="border border-black px-2 py-1 text-sm w-full max-w-xs"
 								>
 									{DIFFICULTIES.map((d) => (
-										<option key={d} value={d}>{difficultyLabel(d)}</option>
+										<option key={d} value={d}>
+											{difficultyLabel(d)}
+										</option>
 									))}
 								</select>
 							</div>
@@ -440,9 +814,7 @@ export function Play() {
 							<input
 								type="checkbox"
 								checked={
-									packetSource === "my-sets"
-										? includeBonuses && setHasBonuses
-										: includeBonuses
+									packetSource === "my-sets" ? includeBonuses && setHasBonuses : includeBonuses
 								}
 								onChange={(e) => setIncludeBonuses(e.target.checked)}
 								disabled={packetSource === "my-sets" && !setHasBonuses}
@@ -462,21 +834,27 @@ export function Play() {
 								disabled={packetSource === "infinite"}
 							/>
 							text-to-speech
-							{packetSource === "infinite" && <span className="text-gray-400">(not available in infinite mode)</span>}
+							{packetSource === "infinite" && (
+								<span className="text-gray-400">(not available in infinite mode)</span>
+							)}
 						</label>
 					</div>
 					<div className="mb-3">
 						<label className="text-xs text-gray-500 flex items-center gap-2">
-							<input type="checkbox" checked={aiJudge} onChange={(e) => setAiJudge(e.target.checked)} />
+							<input
+								type="checkbox"
+								checked={aiJudge}
+								onChange={(e) => setAiJudge(e.target.checked)}
+							/>
 							ai judge
-							<span className="text-gray-400">(asks an llm about answers the matcher is unsure of)</span>
+							<span className="text-gray-400">
+								(asks an llm about answers the matcher is unsure of)
+							</span>
 						</label>
 					</div>
 					{aiJudge && (
 						<div className="mb-3">
-							<label className="text-xs text-gray-500 block mb-1">
-								leniency: {leniency}/10
-							</label>
+							<label className="text-xs text-gray-500 block mb-1">leniency: {leniency}/10</label>
 							<input
 								type="range"
 								min={1}
@@ -506,7 +884,11 @@ export function Play() {
 							<span>fast</span>
 						</div>
 					</div>
-					<button type="button" onClick={handleCreate} className="border border-black px-4 py-1 text-sm hover:bg-black hover:text-white">
+					<button
+						type="button"
+						onClick={handleCreate}
+						className="border border-black px-4 py-1 text-sm hover:bg-black hover:text-white"
+					>
 						create room
 					</button>
 				</>
@@ -525,7 +907,11 @@ export function Play() {
 							maxLength={4}
 						/>
 					</div>
-					<button type="button" onClick={handleJoin} className="border border-black px-4 py-1 text-sm hover:bg-black hover:text-white">
+					<button
+						type="button"
+						onClick={handleJoin}
+						className="border border-black px-4 py-1 text-sm hover:bg-black hover:text-white"
+					>
 						join room
 					</button>
 				</>

@@ -21,17 +21,29 @@ interface Props {
 	maxPoints: number | null;
 }
 
-export function BonusReader({ leadin, controllingPlayerName, category, subcategory, words, currentPart, partResults, totalPoints, maxPoints }: Props) {
+export function BonusReader({
+	leadin,
+	controllingPlayerName,
+	category,
+	subcategory,
+	words,
+	currentPart,
+	partResults,
+	totalPoints,
+	maxPoints,
+}: Props) {
 	return (
 		<div className="border border-black p-3 mb-3">
 			<div className="flex justify-between text-xs text-gray-500 mb-2">
-				<span>{category} / {subcategory}</span>
+				<span>
+					{category} / {subcategory}
+				</span>
 				<span>bonus for {controllingPlayerName}</span>
 			</div>
 
 			{/* Leadin — informational intro */}
 			<div className="mb-4 text-sm leading-relaxed text-gray-700 italic">
-				{(!currentPart && words.length > 0) ? words.join(" ") : leadin}
+				{!currentPart && words.length > 0 ? words.join(" ") : leadin}
 			</div>
 
 			{partResults.map((r) => (
@@ -41,7 +53,10 @@ export function BonusReader({ leadin, controllingPlayerName, category, subcatego
 						<span className={`font-bold ${r.correct ? "text-green-700" : "text-red-700"}`}>
 							[{r.points}] {r.correct ? "correct" : "incorrect"}
 						</span>
-						<span className="text-gray-500"> — answer: <AnswerText answer={r.answer} /></span>
+						<span className="text-gray-500">
+							{" "}
+							— answer: <AnswerText answer={r.answer} />
+						</span>
 						{!r.correct && r.submittedAnswer && (
 							<span className="text-gray-400">said "{r.submittedAnswer}"</span>
 						)}
@@ -57,7 +72,9 @@ export function BonusReader({ leadin, controllingPlayerName, category, subcatego
 			)}
 
 			{totalPoints != null && (
-				<div className="mt-2 text-xs text-gray-500">bonus total: {totalPoints}/{maxPoints ?? 30}</div>
+				<div className="mt-2 text-xs text-gray-500">
+					bonus total: {totalPoints}/{maxPoints ?? 30}
+				</div>
 			)}
 		</div>
 	);

@@ -39,7 +39,7 @@ Exposed controls explicitly allowing users to toggle background spending and tri
 ### 1. **Frontend Model Selector (`Generate.tsx`)**
 - Placed a select `<select>` node so generation requests can operate on **Claude 3.5 Haiku** (10x Cheaper output rendering) rather than defaulting all requests downstream on the premium **Sonnet** array.
 
-### 2. **Model Gating (`generate-orchestrator.ts` & `cli-chat.ts`)**
+### 2. **Model Gating (`generate-orchestrator.ts` & `llm-chat.ts`)**
 - Subscribed "Phase 1 JSON planning lists" strictly to `Haiku` since creative outputs aren't necessary.
 - **MCP Filter Trimming:** Trimmed extraneous MCP routers (like DB fetchers/creation tools) from setup feeds to CLI instructions, drastically lowering input token overheads.
 

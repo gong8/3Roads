@@ -1,6 +1,6 @@
-import { Hono } from "hono";
 import { createLogger } from "@3roads/shared";
-import type { TossupData, BonusData } from "../game/types.js";
+import { Hono } from "hono";
+import type { BonusData, TossupData } from "../game/types.js";
 
 const log = createLogger("api:qbreader");
 const QB_BASE = "https://www.qbreader.org/api";
@@ -11,7 +11,7 @@ app.get("/sets", async (c) => {
 	try {
 		const res = await fetch(`${QB_BASE}/set-list`);
 		if (!res.ok) return c.json({ error: "QB Reader unavailable" }, 502);
-		const data = await res.json() as string[] | { sets?: string[]; setList?: string[] };
+		const data = (await res.json()) as string[] | { sets?: string[]; setList?: string[] };
 		const sets: string[] = Array.isArray(data) ? data : (data.setList ?? data.sets ?? []);
 		// Sort alphabetically
 		sets.sort((a, b) => a.localeCompare(b));
@@ -28,7 +28,7 @@ app.get("/num-packets", async (c) => {
 	try {
 		const res = await fetch(`${QB_BASE}/num-packets?setName=${encodeURIComponent(setName)}`);
 		if (!res.ok) return c.json({ error: "QB Reader unavailable" }, 502);
-		const data = await res.json() as { numPackets: number } | number;
+		const data = (await res.json()) as { numPackets: number } | number;
 		const numPackets = typeof data === "number" ? data : (data.numPackets ?? 0);
 		return c.json({ numPackets });
 	} catch (err) {
@@ -46,7 +46,7 @@ app.get("/packet", async (c) => {
 		log.info(`Fetching QB Reader packet: ${url}`);
 		const res = await fetch(url);
 		if (!res.ok) return c.json({ error: "QB Reader unavailable" }, 502);
-		const data = await res.json() as Record<string, unknown>;
+		const data = (await res.json()) as Record<string, unknown>;
 		return c.json(transformPacket(data, setName, packetNumber));
 	} catch (err) {
 		log.error(`Failed to fetch packet "${setName}" #${packetNumber}`, err);
@@ -89,7 +89,11 @@ interface QbPacket {
 	bonuses?: QbBonus[];
 }
 
-function transformPacket(data: Record<string, unknown>, setName: string, packetNumber: string): {
+function transformPacket(
+	data: Record<string, unknown>,
+	setName: string,
+	packetNumber: string,
+): {
 	name: string;
 	tossups: TossupData[];
 	bonuses: BonusData[];
@@ -124,9 +128,20 @@ function transformPacket(data: Record<string, unknown>, setName: string, packetN
 }
 
 const HTML_ENTITIES: Record<string, string> = {
-	"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&apos;": "'",
-	"&nbsp;": " ", "&mdash;": "—", "&ndash;": "–", "&ldquo;": "\u201c", "&rdquo;": "\u201d",
-	"&lsquo;": "\u2018", "&rsquo;": "\u2019", "&hellip;": "…", "&shy;": "",
+	"&amp;": "&",
+	"&lt;": "<",
+	"&gt;": ">",
+	"&quot;": '"',
+	"&apos;": "'",
+	"&nbsp;": " ",
+	"&mdash;": "—",
+	"&ndash;": "–",
+	"&ldquo;": "\u201c",
+	"&rdquo;": "\u201d",
+	"&lsquo;": "\u2018",
+	"&rsquo;": "\u2019",
+	"&hellip;": "…",
+	"&shy;": "",
 };
 
 function decodeEntities(s: string): string {
@@ -141,9 +156,9 @@ function decodeEntities(s: string): string {
 
 function cleanAnswer(s: string): string {
 	return decodeEntities(
-		s.replace(/<[^>]*>/g, "") // strip HTML tags only — keep brackets for moderator prompting notes
+		s.replace(/<[^>]*>/g, ""), // strip HTML tags only — keep brackets for moderator prompting notes
 	)
-		.replace(/  +/g, " ")    // collapse double spaces left by removed tags
+		.replace(/ {2,}/g, " ") // collapse double spaces left by removed tags
 		.trim();
 }
 
