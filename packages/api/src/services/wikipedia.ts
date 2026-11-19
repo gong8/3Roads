@@ -6,8 +6,11 @@ const SEARCH_URL = "https://en.wikipedia.org/w/api.php";
 const HEADERS = { "User-Agent": "3roads/1.0", Accept: "application/json" };
 const IMAGE_WIDTH = 1024;
 
-/** The lead image of an English Wikipedia article, or null if it has none. Throws on HTTP errors. */
-export async function wikipediaImage(title: string): Promise<string | null> {
+/**
+ * The lead image of an English Wikipedia article, `width` px wide, or null if it has none.
+ * Throws on HTTP errors.
+ */
+export async function wikipediaImage(title: string, width = IMAGE_WIDTH): Promise<string | null> {
 	const res = await fetch(SUMMARY_URL + encodeURIComponent(title.replace(/ /g, "_")), {
 		headers: HEADERS,
 	});
@@ -21,7 +24,7 @@ export async function wikipediaImage(title: string): Promise<string | null> {
 	if (page.type === "disambiguation") return null;
 	// Originals can be huge scans; the thumbnail is fine unless it's tiny
 	const thumb = page.thumbnail?.source;
-	if (thumb) return thumb.replace(/\/(\d+)px-/, `/${IMAGE_WIDTH}px-`);
+	if (thumb) return thumb.replace(/\/(\d+)px-/, `/${width}px-`);
 	return page.originalimage?.source ?? null;
 }
 

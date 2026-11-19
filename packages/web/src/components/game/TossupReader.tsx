@@ -85,6 +85,8 @@ export function TossupReader({
 			setCountdown(null);
 			return;
 		}
+		// Start downloading now so the picture is ready when the countdown ends
+		new Image().src = imageUrl;
 		// New picture question — start countdown
 		setImageVisible(false);
 		setCountdown(REVEAL_DELAY_SECONDS);

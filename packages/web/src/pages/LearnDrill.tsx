@@ -236,6 +236,13 @@ export function LearnDrill() {
 	const hinted = isMap || isPicture;
 	const point =
 		current && current.card.lat != null && current.card.lng != null ? current.card : null;
+	/** After a miss on a text card, the answer's other cards, so one miss teaches the whole answer */
+	const siblings =
+		!hinted && verdict === "incorrect" && current
+			? pack.cards.filter(
+					(c) => c.id !== current.card.id && plain(c.answer) === plain(current.card.answer),
+				)
+			: [];
 	const numberInput = "border border-black px-1 w-14 font-mono";
 
 	return (
@@ -364,6 +371,21 @@ export function LearnDrill() {
 											<span className="text-gray-500"> — {current.card.detail}</span>
 										)}
 									</p>
+									{siblings.length > 0 && (
+										<div className="mt-2 text-gray-600">
+											<p>
+												other {pack.promptKind}s → <AnswerText answer={current.card.answer} />:
+											</p>
+											<ul className="ml-4">
+												{siblings.map((c) => (
+													<li key={c.id}>
+														{c.prompt}
+														{c.detail && <span className="text-gray-500"> — {c.detail}</span>}
+													</li>
+												))}
+											</ul>
+										</div>
+									)}
 									<div className="flex gap-3 mt-2 text-gray-500">
 										<button type="submit" className="border border-black px-3 py-1 text-black">
 											next (enter)

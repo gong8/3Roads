@@ -123,7 +123,7 @@ ${listed.join("\n")}
 Rules:
 - "prompt" is just the ${promptKind}'s usual name as quiz bowl would say it (e.g. "The Starry Night", "Battle of Austerlitz"). It must NOT contain or hint at the ${answerKind}'s name.
 - "answer" is the answer line exactly as listed above.
-- "detail" is a few words of context shown after answering (a year, a place, one memorable fact), or "".
+- "detail" is one short sentence shown after answering that helps the student remember WHY this ${promptKind} belongs to this ${answerKind}: the year or period, plus the trait that ties them (a style, a movement, a signature technique, a famous circumstance), e.g. "1889, painted from his asylum window at Saint-Rémy in swirling impasto". It must not just restate the ${answerKind}'s name. Use "" only if you are unsure of the facts.
 - Order each answer's cards from most to least famous; include the important ones quiz bowl actually asks about. Fewer cards is fine when an answer has fewer real examples. Never invent a ${promptKind}.
 - No ${promptKind} may appear twice.
 Output ONLY {"cards": [{"prompt": "...", "answer": "...", "detail": "..."}, ...]}.`;
