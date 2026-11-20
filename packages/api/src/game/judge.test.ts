@@ -23,6 +23,9 @@ test("judge: local matching accepts common equivalent forms", async () => {
 		["king henry 8", "Henry VIII"],
 		["george gordon byron", "Lord Byron [accept George Gordon Byron; prompt on Byron]"],
 		["bakerloo", "{Bakerloo} line"],
+		["van gogh", "Vincent van {Gogh}"],
+		["bruegel the elder", "Pieter {Bruegel} the Elder"],
+		["pieter bruegel", "Pieter {Bruegel} the Elder"],
 	];
 	for (const [submitted, canonical] of correct) {
 		assert.equal(await verdict(submitted, canonical), "correct", `${submitted} for ${canonical}`);

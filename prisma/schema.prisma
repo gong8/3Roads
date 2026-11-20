@@ -92,6 +92,8 @@ model User {
   folders   Folder[]
   games     GameResult[]
   learnPacks LearnPack[]
+  learnCategories LearnCategory[]
+  learnCardStats LearnCardStat[]
 }
 
 /// A user's "Sign in with ChatGPT" grant, used for their inference. Stored server-side
@@ -142,6 +144,42 @@ model LearnPack {
   isPrivate   Boolean     @default(false)
   createdAt   DateTime    @default(now())
   cards       LearnCard[]
+  categoryId  String?
+  category    LearnCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  /// The kinds promptKind and answerKind name (which hold the kinds' names for the prompts)
+  promptKindId String?
+  promptKindRef LearnKind? @relation("PromptKind", fields: [promptKindId], references: [id])
+  answerKindId String?
+  answerKindRef LearnKind? @relation("AnswerKind", fields: [answerKindId], references: [id])
+  @@index([ownerId])
+  @@index([categoryId])
+  @@index([promptKindId])
+  @@index([answerKindId])
+}
+
+/// A kind of thing a card shows or asks for, e.g. "painting"; from a fixed tree seeded by the API
+model LearnKind {
+  id          String      @id
+  name        String      @unique
+  parentId    String?
+  parent      LearnKind?  @relation("KindParent", fields: [parentId], references: [id])
+  children    LearnKind[] @relation("KindParent")
+  position    Int         @default(0)
+  promptPacks LearnPack[] @relation("PromptKind")
+  answerPacks LearnPack[] @relation("AnswerKind")
+}
+
+/// A subject packs are filed under, e.g. "British History"
+model LearnCategory {
+  id        String      @id @default(cuid())
+  name      String
+  /// null for the built-in categories everyone shares; otherwise only the owner sees it
+  ownerId   String?
+  owner     User?       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Built-ins are listed in this order; user categories follow, oldest first
+  position  Int         @default(1000)
+  createdAt DateTime    @default(now())
+  packs     LearnPack[]
   @@index([ownerId])
 }
 
@@ -165,5 +203,19 @@ model LearnCard {
   /// Picture packs: the image shown as the prompt
   imageUrl  String?
   createdAt DateTime  @default(now())
+  stats     LearnCardStat[]
   @@index([packId])
+}
+
+/// A user's recent results on one card, for telling learnt cards from the rest
+model LearnCardStat {
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardId    String
+  card      LearnCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  /// The last (up to) three results, oldest first: "1" right, "0" wrong, e.g. "011"
+  recent    String    @default("")
+  updatedAt DateTime  @updatedAt
+  @@id([userId, cardId])
+  @@index([cardId])
 }

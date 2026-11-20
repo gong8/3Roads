@@ -14,8 +14,36 @@ export interface LearnPack {
 	isPrivate: boolean;
 	createdAt: string;
 	mine: boolean;
+	categoryId: string | null;
+	promptKindId: string | null;
+	answerKindId: string | null;
 	cardCount?: number;
+	/** Right answers among this user's last three results on each card, summed over the pack */
+	recentRight?: number;
+	/** Cards this user has learnt (last three right) */
+	learntCount?: number;
 	cards?: LearnCard[];
+}
+
+/** A kind of thing a card shows or names, from a fixed tree ("painting" under "artwork"). */
+export interface LearnKind {
+	id: string;
+	name: string;
+	parentId: string | null;
+}
+
+/** The kind and every kind under it. */
+export function kindAndDescendants(kinds: LearnKind[], id: string): Set<string> {
+	const ids = new Set([id]);
+	for (const k of kinds) if (k.parentId && ids.has(k.parentId)) ids.add(k.id);
+	return ids;
+}
+
+export interface LearnCategory {
+	id: string;
+	name: string;
+	/** A category this user made, rather than a built-in */
+	mine: boolean;
 }
 
 export interface LearnCard {
@@ -28,6 +56,15 @@ export interface LearnCard {
 	zoom: number | null;
 	bounds: string | null;
 	imageUrl: string | null;
+	/** Cross-pack drills: the card's own pack's mode and labels, since cards from several packs mix */
+	mode?: LearnPack["mode"];
+	topic?: string;
+	promptKind?: string;
+	answerKind?: string;
+	/** This user's last (up to) three results, oldest first: "1" right, "0" wrong */
+	recent?: string;
+	/** Cross-pack drills: whether the card's pack is this user's, so they may delete it */
+	mine?: boolean;
 }
 
 export type Verdict = "correct" | "incorrect" | "prompt";
@@ -64,16 +101,58 @@ export function useCreateLearnPack() {
 			cardsPerAnswer?: number;
 			/** Map and picture packs: how many cards */
 			count?: number;
+			categoryId: string;
+			promptKindId?: string;
+			answerKindId: string;
 		}) => apiPost<LearnPack>("/learn", body),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["learn"] }),
+	});
+}
+
+export function useLearnKinds() {
+	return useQuery({
+		queryKey: ["learn-kinds"],
+		queryFn: () => apiGet<LearnKind[]>("/learn/kinds"),
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+}
+
+/** Every card whose answer (or prompt) is this kind or under it, across packs, shaped like a pack. */
+export function useKindDrill(kindId: string, side: "answer" | "prompt") {
+	return useQuery({
+		queryKey: ["learn", "kind", kindId, side],
+		queryFn: () => apiGet<LearnPack>(`/learn/kinds/${kindId}/drill?side=${side}`),
+		enabled: !!kindId,
+	});
+}
+
+export function useLearnCategories() {
+	return useQuery({
+		queryKey: ["learn-categories"],
+		queryFn: () => apiGet<LearnCategory[]>("/learn/categories"),
+	});
+}
+
+export function useCreateLearnCategory() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (name: string) => apiPost<LearnCategory>("/learn/categories", { name }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: ["learn-categories"] }),
 	});
 }
 
 export function useUpdateLearnPack() {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: ({ id, ...data }: { id: string; isPrivate?: boolean; name?: string }) =>
-			apiPatch(`/learn/${id}`, data),
+		mutationFn: ({
+			id,
+			...data
+		}: {
+			id: string;
+			isPrivate?: boolean;
+			name?: string;
+			categoryId?: string;
+		}) => apiPatch(`/learn/${id}`, data),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["learn"] }),
 	});
 }
@@ -84,6 +163,29 @@ export function useDeleteLearnPack() {
 		mutationFn: (id: string) => apiDelete(`/learn/${id}`),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["learn"] }),
 	});
+}
+
+/** A card's last three results, oldest first, all right: "111". */
+export const isLearnt = (recent: string | undefined) => recent === "111";
+
+/** Results kept per card, so a pack's best possible score is this times its card count. */
+export const RECENT_RESULTS = 3;
+
+/** Right answers among a card's recent results. */
+export const rightCount = (recent: string | undefined) =>
+	[...(recent ?? "")].filter((r) => r === "1").length;
+
+/** Record a drill result; replaceLast swaps the latest instead (for "i was right"). */
+export function recordCardResult(
+	cardId: string,
+	correct: boolean,
+	replaceLast = false,
+): Promise<{ recent: string }> {
+	return apiPost(`/learn/cards/${cardId}/result`, { correct, replaceLast });
+}
+
+export function deleteCard(cardId: string): Promise<unknown> {
+	return apiDelete(`/learn/cards/${cardId}`);
 }
 
 export function judgeCard(cardId: string, answer: string): Promise<{ verdict: Verdict }> {

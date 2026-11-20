@@ -26,6 +26,7 @@ const app = (
 					<Route path="/generate" element={<Generate />} />
 					<Route path="/learn" element={<Learn />} />
 					<Route path="/learn/:id" element={<LearnDrill />} />
+					<Route path="/learn/kind/:kindId/:side" element={<LearnDrill />} />
 					<Route path="/play" element={<Play />} />
 					<Route path="/play/:roomCode" element={<GameRoom />} />
 					<Route path="/sets/:id" element={<SetDetail />} />

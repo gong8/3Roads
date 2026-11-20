@@ -19,11 +19,15 @@ import { learnRoutes } from "./routes/learn.js";
 import { meRoutes } from "./routes/me.js";
 import { qbreaderRoutes } from "./routes/qbreader.js";
 import { setsRoutes } from "./routes/sets.js";
+import { ensureBuiltinCategories } from "./services/learn-categories.js";
+import { ensureKinds } from "./services/learn-kinds.js";
 import { requireUser } from "./services/user-auth.js";
 
 const log = createLogger("api");
 
 await initDb();
+await ensureBuiltinCategories();
+await ensureKinds();
 
 // Generation runs in-process, so any set still "generating" at startup was orphaned
 // by a restart (e.g. tsx watch) and will never finish.

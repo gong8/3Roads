@@ -298,19 +298,16 @@ function heuristicMatch(submitted: string, form: string): boolean {
 	if (required.length > 0) {
 		const requiredWords = normalize(required.join(" "));
 		if (stemMatch(submitted, requiredWords) || stemMatch(submitted, normalizedForm)) return true;
-		// Any run of the answer's words that ends with the braced part: "van gogh" for "Vincent van {Gogh}"
+		// Any run of the answer's words that contains the braced part: "van gogh" for
+		// "Vincent van {Gogh}", "bruegel the elder" for "Pieter {Bruegel} the Elder"
 		const formWords = normalizedForm.split(" ");
 		const n = submitted.split(" ").length;
-		const end = formWords.lastIndexOf(requiredWords.split(" ").at(-1) ?? "");
-		return (
-			end + 1 - n >= 0 &&
-			n > 1 &&
-			stemMatch(submitted, formWords.slice(end + 1 - n, end + 1).join(" ")) &&
-			formWords
-				.slice(end + 1 - n, end + 1)
-				.join(" ")
-				.includes(requiredWords)
-		);
+		if (n < 2) return false;
+		for (let i = 0; i + n <= formWords.length; i++) {
+			const run = formWords.slice(i, i + n).join(" ");
+			if (` ${run} `.includes(` ${requiredWords} `) && stemMatch(submitted, run)) return true;
+		}
+		return false;
 	}
 
 	if (stemMatch(submitted, normalizedForm)) return true;

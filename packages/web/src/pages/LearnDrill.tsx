@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnswerText } from "../components/AnswerText";
 import { MapView } from "../components/MapView";
-import { judgeCard, type LearnCard, useLearnPack, type Verdict } from "../hooks/useLearn";
+import { progressColor } from "../lib/format";
+import {
+	deleteCard,
+	isLearnt,
+	judgeCard,
+	RECENT_RESULTS,
+	rightCount,
+	type LearnCard,
+	recordCardResult,
+	useKindDrill,
+	useLearnPack,
+	type Verdict,
+} from "../hooks/useLearn";
 
 function shuffle<T>(items: T[]): T[] {
 	const a = [...items];
@@ -70,6 +83,25 @@ function newSession(cards: LearnCard[], poolSize: number): Session {
 }
 
 /** Score the current card, retire it if it's learned, and refill the pool from the queue. */
+/** Take a deleted card out of the drill and move on to another. */
+function removeCard(s: Session, cardId: string): Session {
+	const pool = s.pool.filter((p) => p.card.id !== cardId);
+	const queue = s.queue.filter((c) => c.id !== cardId);
+	// Keep the pool full, as retiring a learned card does
+	const refill = pool.length < s.pool.length && queue.length > 0;
+	const nextPool = refill ? [...pool, { card: queue[0], streak: 0 }] : pool;
+	const missed = new Map(s.missed);
+	missed.delete(cardId);
+	return {
+		...s,
+		pool: nextPool,
+		queue: refill ? queue.slice(1) : queue,
+		total: s.total - 1,
+		missed,
+		current: pickNext(nextPool, cardId),
+	};
+}
+
 function applyResult(s: Session, correct: boolean, given: string, timesNeeded: number): Session {
 	const cur = s.current;
 	if (!cur) return s;
@@ -100,7 +132,26 @@ function applyResult(s: Session, correct: boolean, given: string, timesNeeded: n
 }
 
 /** Every card in the pack, grouped by answer, for reading through before (or instead of) drilling. */
-function CardList({ cards }: { cards: LearnCard[] }) {
+/** The last three results, oldest first, as marks: "●○●"; blank slots for attempts not made yet */
+function RecentMarks({ recent }: { recent: string }) {
+	if (!recent) return null;
+	return (
+		<span
+			className={`ml-2 font-mono text-xs ${isLearnt(recent) ? "text-green-700" : "text-gray-400"}`}
+			title={isLearnt(recent) ? "learnt: last 3 right" : "last results, oldest first"}
+		>
+			{[...recent].map((r) => (r === "1" ? "●" : "○")).join("")}
+		</span>
+	);
+}
+
+function CardList({
+	cards,
+	recentOf,
+}: {
+	cards: LearnCard[];
+	recentOf: (card: LearnCard) => string;
+}) {
 	const groups = useMemo(() => {
 		const map = new Map<string, LearnCard[]>();
 		for (const c of cards) map.set(c.answer, [...(map.get(c.answer) ?? []), c]);
@@ -119,6 +170,7 @@ function CardList({ cards }: { cards: LearnCard[] }) {
 							<li key={c.id}>
 								{c.prompt}
 								{c.detail && <span className="text-gray-500"> — {c.detail}</span>}
+								<RecentMarks recent={recentOf(c)} />
 							</li>
 						))}
 					</ul>
@@ -129,8 +181,11 @@ function CardList({ cards }: { cards: LearnCard[] }) {
 }
 
 export function LearnDrill() {
-	const { id = "" } = useParams();
-	const { data: pack, isLoading, error } = useLearnPack(id);
+	// A pack's own drill (/learn/:id), or every card of a kind across packs (/learn/kind/:kindId/:side)
+	const { id = "", kindId = "", side } = useParams();
+	const packQuery = useLearnPack(kindId ? "" : id);
+	const kindQuery = useKindDrill(kindId, side === "prompt" ? "prompt" : "answer");
+	const { data: pack, isLoading, error } = kindId ? kindQuery : packQuery;
 	const [poolSize, setPoolSize] = useState(DEFAULT_POOL_SIZE);
 	const [timesNeeded, setTimesNeeded] = useState(DEFAULT_TIMES_NEEDED);
 	const [session, setSession] = useState<Session | null>(null);
@@ -146,10 +201,27 @@ export function LearnDrill() {
 	const [showHint, setShowHint] = useState(false);
 	/** The session before the last result, so "i was right" can redo it as correct */
 	const [beforeResult, setBeforeResult] = useState<Session | null>(null);
+	/** After a miss on a text card, the answer's other cards (shuffled once, so their order isn't learned) */
+	const [siblings, setSiblings] = useState<LearnCard[]>([]);
 	const inputRef = useRef<HTMLInputElement>(null);
+	/** Results recorded this visit, newer than the ones the pack loaded with */
+	const [recentById, setRecentById] = useState<Record<string, string>>({});
+	const recentOf = (card: LearnCard) => recentById[card.id] ?? card.recent ?? "";
+	// Train links can ask for unlearnt cards only (?unlearnt=1)
+	const [searchParams] = useSearchParams();
+	const [skipLearnt, setSkipLearnt] = useState(searchParams.get("unlearnt") === "1");
+	/** Cards deleted this visit; dropped locally so the drill carries on without reloading */
+	const [deleted, setDeleted] = useState<Set<string>>(new Set());
+	const queryClient = useQueryClient();
 
-	const start = (cards: LearnCard[]) => {
-		setSession(newSession(cards, poolSize));
+	const saveResult = (cardId: string, correct: boolean, replaceLast = false) => {
+		recordCardResult(cardId, correct, replaceLast)
+			.then(({ recent }) => setRecentById((m) => ({ ...m, [cardId]: recent })))
+			.catch(() => {});
+	};
+
+	const start = (cards: LearnCard[], skip = skipLearnt) => {
+		setSession(newSession(skip ? cards.filter((c) => !isLearnt(recentOf(c))) : cards, poolSize));
 		setInput("");
 		setVerdict(null);
 		setPrompted(false);
@@ -178,6 +250,7 @@ export function LearnDrill() {
 		);
 	if (!pack.cards?.length) return <p>this pack has no cards yet.</p>;
 	if (!session) return null;
+	const cards = pack.cards.filter((c) => !deleted.has(c.id));
 
 	const current = session.current;
 	const done = session.pool.length === 0;
@@ -187,6 +260,15 @@ export function LearnDrill() {
 		setSession(applyResult(session, correct, given, timesNeeded));
 		setLastGiven(given);
 		setVerdict(correct ? "correct" : "incorrect");
+		const card = session.current?.card;
+		if (card) saveResult(card.id, correct);
+		const cardMode = card?.mode ?? pack.mode;
+		const textMode = cardMode !== "map" && cardMode !== "picture";
+		setSiblings(
+			!correct && textMode && card
+				? shuffle(cards.filter((c) => c.id !== card.id && plain(c.answer) === plain(card.answer)))
+				: [],
+		);
 	};
 
 	const next = () => {
@@ -209,16 +291,41 @@ export function LearnDrill() {
 			// One "more specific?" retry per card, then a prompt counts as a miss
 			if (v === "prompt" && !prompted) {
 				setPrompted(true);
+				// Kept so "my answer was right" can accept it instead of retrying
+				setLastGiven(given);
 				setInput("");
 			} else {
 				record(v === "correct", given);
 			}
 		} catch {
-			record(false, given);
+			// A failed request (e.g. the server restarting) says nothing about the answer: keep it to resend
+			alert("couldn't reach the server to judge that — press enter to try again");
 		} finally {
 			setJudging(false);
 		}
 	};
+
+	/** Too trivial to drill: delete the card for good and move on. */
+	const removeCurrent = async () => {
+		if (!current || !confirm(`Delete the card "${current.card.prompt}"?`)) return;
+		const id = current.card.id;
+		try {
+			await deleteCard(id);
+		} catch (err) {
+			alert(err instanceof Error ? err.message : "could not delete the card");
+			return;
+		}
+		setDeleted((d) => new Set(d).add(id));
+		setSession((s) => (s ? removeCard(s, id) : s));
+		setInput("");
+		setVerdict(null);
+		setPrompted(false);
+		setShowHint(false);
+		setBeforeResult(null);
+		// Just the pack list's counts; refetching this pack would redeal the drill
+		queryClient.invalidateQueries({ queryKey: ["learn"], exact: true });
+	};
+	const canDelete = current ? (current.card.mine ?? pack.mine) : false;
 
 	/** The judge was too strict: redo the last answer as right. */
 	const overrule = () => {
@@ -227,22 +334,22 @@ export function LearnDrill() {
 		setSession(applyResult(beforeResult, true, lastGiven, timesNeeded));
 		setBeforeResult(null);
 		setVerdict("correct");
+		if (current) saveResult(current.card.id, true, true);
 	};
 
 	const missed = [...session.missed.values()];
-	const isMap = pack.mode === "map";
-	const isPicture = pack.mode === "picture";
+	// Cards in a cross-pack drill carry their own pack's mode and labels
+	const card = current?.card;
+	const mode = card?.mode ?? pack.mode;
+	const topic = card?.topic ?? pack.topic;
+	const promptKind = card?.promptKind ?? pack.promptKind;
+	const answerKind = card?.answerKind ?? pack.answerKind;
+	const isMap = mode === "map";
+	const isPicture = mode === "picture";
 	/** Modes where the prompt text is only a hint behind the map or picture */
 	const hinted = isMap || isPicture;
 	const point =
 		current && current.card.lat != null && current.card.lng != null ? current.card : null;
-	/** After a miss on a text card, the answer's other cards, so one miss teaches the whole answer */
-	const siblings =
-		!hinted && verdict === "incorrect" && current
-			? pack.cards.filter(
-					(c) => c.id !== current.card.id && plain(c.answer) === plain(current.card.answer),
-				)
-			: [];
 	const numberInput = "border border-black px-1 w-14 font-mono";
 
 	return (
@@ -285,7 +392,7 @@ export function LearnDrill() {
 								)}
 								<button
 									type="button"
-									onClick={() => start(pack.cards!)}
+									onClick={() => start(cards)}
 									className="border border-black px-3 py-1"
 								>
 									start over
@@ -321,7 +428,7 @@ export function LearnDrill() {
 								/>
 							)}
 							<p className="text-gray-500 mb-1">
-								{hinted ? `${pack.topic}?` : `${pack.promptKind} → ${pack.answerKind}?`}
+								{hinted ? `${topic}?` : `${promptKind} → ${answerKind}?`}
 								<span className="ml-3">
 									{"●".repeat(Math.min(current.streak, timesNeeded))}
 									{"○".repeat(Math.max(0, timesNeeded - current.streak))}
@@ -357,11 +464,32 @@ export function LearnDrill() {
 											? "what's here? (enter to reveal)"
 											: isPicture
 												? "what is it? (enter to reveal)"
-												: `the ${pack.answerKind} (enter to reveal)`
+												: `the ${answerKind} (enter to reveal)`
 								}
 								autoComplete="off"
 							/>
-							{prompted && !verdict && <p className="text-gray-600">more specific?</p>}
+							{prompted && !verdict && (
+								<p className="text-gray-600">
+									more specific? (you said "{lastGiven}"){" "}
+									<button
+										type="button"
+										onClick={() => record(true, lastGiven)}
+										className="underline text-gray-500 hover:text-black"
+									>
+										that was right
+									</button>
+								</p>
+							)}
+							{canDelete && (
+								<button
+									type="button"
+									onClick={removeCurrent}
+									className="text-xs text-gray-400 hover:text-red-600 underline"
+									title="too trivial? remove this card from the pack for good"
+								>
+									delete card
+								</button>
+							)}
 							{verdict && (
 								<div className="mt-2">
 									<p className={verdict === "correct" ? "text-green-700" : "text-red-600"}>
@@ -371,12 +499,10 @@ export function LearnDrill() {
 											<span className="text-gray-500"> — {current.card.detail}</span>
 										)}
 									</p>
-									{siblings.length > 0 && (
-										<div className="mt-2 text-gray-600">
-											<p>
-												other {pack.promptKind}s → <AnswerText answer={current.card.answer} />:
-											</p>
-											<ul className="ml-4">
+									{verdict === "incorrect" && siblings.length > 0 && (
+										<div className="mt-3 pl-3 border-l-2 border-gray-300 text-gray-700">
+											<p className="mb-1 text-gray-500">other {promptKind}s:</p>
+											<ul className="list-disc ml-5 space-y-1">
 												{siblings.map((c) => (
 													<li key={c.id}>
 														{c.prompt}
@@ -390,7 +516,7 @@ export function LearnDrill() {
 										<button type="submit" className="border border-black px-3 py-1 text-black">
 											next (enter)
 										</button>
-										{verdict === "incorrect" && lastGiven && (
+										{verdict === "incorrect" && beforeResult && (
 											<button
 												type="button"
 												onClick={overrule}
@@ -410,9 +536,9 @@ export function LearnDrill() {
 						onClick={() => setShowCards((s) => !s)}
 						className="text-gray-500 hover:text-black"
 					>
-						{showCards ? "hide" : "view"} all {pack.cards.length} cards
+						{showCards ? "hide" : "view"} all {cards.length} cards
 					</button>
-					{showCards && <CardList cards={pack.cards} />}
+					{showCards && <CardList cards={cards} recentOf={recentOf} />}
 				</div>
 
 				<aside className="md:w-44 shrink-0 flex flex-row flex-wrap md:flex-col gap-3 text-gray-600">
@@ -443,11 +569,40 @@ export function LearnDrill() {
 					</label>
 					<button
 						type="button"
-						onClick={() => start(pack.cards!)}
+						onClick={() => start(cards)}
 						className="underline hover:text-black text-left"
 					>
 						restart
 					</button>
+					<label className="flex items-center gap-1">
+						<input
+							type="checkbox"
+							checked={skipLearnt}
+							onChange={(e) => {
+								setSkipLearnt(e.target.checked);
+								start(cards, e.target.checked);
+							}}
+						/>
+						skip learnt cards
+					</label>
+					<p>
+						{(() => {
+							const learnt = cards.filter((c) => isLearnt(recentOf(c))).length;
+							const right = cards.reduce((n, c) => n + rightCount(recentOf(c)), 0);
+							const max = RECENT_RESULTS * cards.length;
+							return (
+								<>
+									<span className={`px-1.5 ${progressColor(right, max)}`}>
+										{Math.round((right / max) * 100)}% progress
+									</span>
+									<br />
+									{learnt}/{cards.length} learnt
+								</>
+							);
+						})()}
+						<br />
+						<span className="text-xs text-gray-400">learnt = last 3 right</span>
+					</p>
 					<p>
 						{session.pool.length} in rotation
 						<br />
