@@ -5,15 +5,33 @@ const SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/";
 const SEARCH_URL = "https://en.wikipedia.org/w/api.php";
 const HEADERS = { "User-Agent": "3roads/1.0", Accept: "application/json" };
 const IMAGE_WIDTH = 1024;
+/** Wikipedia rate-limits bursts (429); a pack's lookups wait and retry rather than lose the card */
+const MAX_TRIES = 5;
+const BASE_DELAY_MS = 1000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** fetch, retrying 429s and 5xx with backoff (honouring Retry-After when given). */
+async function fetchWithRetry(url: string): Promise<Response> {
+	for (let attempt = 1; ; attempt++) {
+		const res = await fetch(url, { headers: HEADERS });
+		const retryable = res.status === 429 || res.status >= 500;
+		if (!retryable || attempt >= MAX_TRIES) return res;
+		const retryAfter = Number(res.headers.get("retry-after"));
+		await sleep(
+			Number.isFinite(retryAfter) && retryAfter > 0
+				? retryAfter * 1000
+				: BASE_DELAY_MS * 2 ** (attempt - 1),
+		);
+	}
+}
 
 /**
  * The lead image of an English Wikipedia article, `width` px wide, or null if it has none.
  * Throws on HTTP errors.
  */
 export async function wikipediaImage(title: string, width = IMAGE_WIDTH): Promise<string | null> {
-	const res = await fetch(SUMMARY_URL + encodeURIComponent(title.replace(/ /g, "_")), {
-		headers: HEADERS,
-	});
+	const res = await fetchWithRetry(SUMMARY_URL + encodeURIComponent(title.replace(/ /g, "_")));
 	if (res.status === 404) return null;
 	if (!res.ok) throw new Error(`wikipedia ${res.status}`);
 	const page = (await res.json()) as {
@@ -46,7 +64,7 @@ export async function searchImage(
 		format: "json",
 		formatversion: "2",
 	});
-	const res = await fetch(`${SEARCH_URL}?${params}`, { headers: HEADERS });
+	const res = await fetchWithRetry(`${SEARCH_URL}?${params}`);
 	if (!res.ok) throw new Error(`wikipedia search ${res.status}`);
 	const data = (await res.json()) as {
 		query?: { pages?: { title: string; index: number; thumbnail?: { source: string } }[] };
