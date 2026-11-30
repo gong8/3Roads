@@ -39,9 +39,33 @@ const plainName = (answer: string) =>
 		.replace(/[{}]/g, "")
 		.trim();
 
+/** Lowercase words of 3+ letters, for checking a search hit is about the item */
+const words = (s: string) =>
+	s
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.split(/[^a-z0-9]+/)
+		.filter((w) => w.length >= 3);
+
 /**
- * An image for an item: the model's exact article first, then a search for the name with the
- * hint (artist, year) to steer away from namesakes, then the name alone.
+ * Whether a search hit's title names the item: it contains every word of the braced part
+ * ("Prefab" for "{Prefab}"), so an unrelated page that merely mentions it (a bridge for
+ * "semi-detached", a flag for "Brutalism") can't supply the picture.
+ */
+function namesItem(hitTitle: string, answer: string): boolean {
+	const required =
+		[...answer.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).join(" ") || plainName(answer);
+	// A list page's picture is of one of its entries, not the item
+	if (/^lists? of\b/i.test(hitTitle)) return false;
+	const hit = words(hitTitle);
+	return words(required).every((w) => hit.some((h) => h.startsWith(w.slice(0, 5))));
+}
+
+/**
+ * An image for an item: the model's chosen article first, then a search for the name with the
+ * hint (artist, year) to steer away from namesakes, then the name alone. A search hit only
+ * counts when its title names the item; otherwise the card is dropped rather than mis-pictured.
  */
 async function findImage(answer: string, input: ItemInput): Promise<string> {
 	const name = plainName(answer);
@@ -51,10 +75,11 @@ async function findImage(answer: string, input: ItemInput): Promise<string> {
 	const hint = str(input.hint);
 	for (const query of hint ? [`${name} ${hint}`, name] : [name]) {
 		const hit = await searchImage(query);
-		if (hit) {
+		if (hit && namesItem(hit.title, answer)) {
 			log.info(`"${title}" had no image; using search hit "${hit.title}" for "${query}"`);
 			return hit.imageUrl;
 		}
+		if (hit) log.info(`"${title}": ignoring unrelated search hit "${hit.title}"`);
 	}
 	throw new Error(name);
 }
@@ -65,13 +90,13 @@ async function listItems(
 ): Promise<ItemInput[]> {
 	const { topic, count, model, userId } = params;
 	const prompt = `A student is drilling "${topic}" from pictures: they see an image of each item and must name it.
-List ${count} items in this category, the most important for quiz bowl first. Only pick items whose English Wikipedia article's main image shows the item itself (a painting's article shows the painting; a building's shows the building).
+List ${count} items in this category, the most important for quiz bowl first.
 
 For each item:
-- "answer": its name in quiz bowl brace format: wrap the part the student MUST say in {curly braces}, add alternatives in square brackets, e.g. "The {Starry Night}", "{Water Lilies} [accept {Nymphéas}]", "{Hagia Sophia}".
+- "answer": its name as people say it (not its Wikipedia title), in quiz bowl brace format: wrap only the part the student MUST say in {curly braces} and add alternatives in square brackets, e.g. "The {Starry Night}", "{Water Lilies} [accept {Nymphéas}]", "{Hagia Sophia}", "{Georgian} architecture", "{Oast} house". Words that only say what kind of thing it is ("architecture", "style", "house", "painting") stay outside the braces, and anything the topic already implies is left out entirely: for a topic about the UK, "{Prefab}", not "Prefabs in the United Kingdom".
 - "hint": a short clue that does NOT contain the answer, e.g. the artist and year ("Van Gogh, 1889").
 - "detail": a few words shown after answering (where it is, a memorable fact), or "".
-- "wikipedia": the exact title of its English Wikipedia article.
+- "wikipedia": the exact title of the English Wikipedia article whose MAIN image best shows the item. For a single thing (a painting, a building) that is its own article. For a style, type or kind of thing, whose own article often opens with a map, diagram, drawing or a photo from another country, give instead a famous, typical example in the topic's place and period whose article's main photo shows it clearly, e.g. "Royal Crescent" for Georgian architecture or "Balfron Tower" for tower blocks in the UK.
 Never invent an item.
 Output ONLY {"items": [{"answer": "...", "hint": "...", "detail": "...", "wikipedia": "..."}, ...]}.`;
 	const raw = await runLlmChatSimple({

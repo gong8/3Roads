@@ -142,6 +142,8 @@ model LearnPack {
   ownerId     String?
   owner       User?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   isPrivate   Boolean     @default(false)
+  /// Made with "allow repeats": its cards may repeat ones in the owner's earlier packs
+  allowRepeats Boolean    @default(false)
   createdAt   DateTime    @default(now())
   cards       LearnCard[]
   categoryId  String?

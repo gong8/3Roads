@@ -12,6 +12,8 @@ export interface LearnPack {
 	error: string | null;
 	cost: number | null;
 	isPrivate: boolean;
+	/** Made with repeats allowed: its cards may repeat earlier packs' */
+	allowRepeats?: boolean;
 	createdAt: string;
 	mine: boolean;
 	categoryId: string | null;
@@ -104,6 +106,7 @@ export function useCreateLearnPack() {
 			categoryId: string;
 			promptKindId?: string;
 			answerKindId: string;
+			allowRepeats?: boolean;
 		}) => apiPost<LearnPack>("/learn", body),
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["learn"] }),
 	});

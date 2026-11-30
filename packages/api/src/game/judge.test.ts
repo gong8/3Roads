@@ -26,6 +26,10 @@ test("judge: local matching accepts common equivalent forms", async () => {
 		["van gogh", "Vincent van {Gogh}"],
 		["bruegel the elder", "Pieter {Bruegel} the Elder"],
 		["pieter bruegel", "Pieter {Bruegel} the Elder"],
+		["ww1", "{World War I} [accept {First World War}; accept {Great War}]"],
+		["WWI", "{World War I} [accept {First World War}; accept {Great War}]"],
+		["ww2", "{World War II} [accept {Second World War}]"],
+		["wwii", "{World War II} [accept {Second World War}]"],
 	];
 	for (const [submitted, canonical] of correct) {
 		assert.equal(await verdict(submitted, canonical), "correct", `${submitted} for ${canonical}`);
@@ -38,6 +42,7 @@ test("judge: without the AI judge, partial answers prompt and the rest are incor
 	assert.equal(await verdict("empire", "Holy Roman Empire"), "prompt");
 	assert.equal(await verdict("roman empire", "Holy Roman Empire"), "prompt");
 	assert.equal(await verdict("manet", "Claude Monet"), "incorrect");
+	assert.equal(await verdict("ww2", "{World War I}"), "incorrect");
 	assert.equal(await verdict("gordon", "Lord Byron [do not accept Gordon]"), "incorrect");
 	assert.equal(await verdict("cambridgeshire", "{Ely}, Cambridgeshire"), "incorrect");
 	assert.equal(await verdict("", "Paris"), "incorrect");

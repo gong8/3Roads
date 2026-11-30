@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnswerText } from "../components/AnswerText";
+import { DupeTag } from "../components/DupeTag";
 import { MapView } from "../components/MapView";
 import { progressColor } from "../lib/format";
 import {
@@ -359,7 +360,10 @@ export function LearnDrill() {
 					<Link to="/learn" className="text-gray-500 hover:text-black">
 						← learn
 					</Link>
-					<h1 className="font-bold mt-1">{pack.name}</h1>
+					<h1 className="font-bold mt-1">
+						{pack.name}
+						{pack.allowRepeats && <DupeTag className="ml-2 align-middle" />}
+					</h1>
 				</div>
 				<div className="text-right whitespace-nowrap">
 					{session.learned}/{session.total} learned · {session.right}/{session.attempts} right

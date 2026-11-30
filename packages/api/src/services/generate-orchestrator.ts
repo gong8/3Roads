@@ -305,8 +305,8 @@ Output ONLY a JSON array, no markdown. Example:
 		const results = await Promise.all(
 			topics.map(async (t) => {
 				usedTitles.add(t.title);
-				// Shown at most 256px tall in the game, so 640px covers high-DPI screens
-				const imageUrl = await wikipediaImage(t.title, 640).catch(() => null);
+				// Shown at most 256px tall in the game, so 500px covers high-DPI screens
+				const imageUrl = await wikipediaImage(t.title, 500).catch(() => null);
 				return imageUrl ? { ...t, imageUrl } : null;
 			}),
 		);

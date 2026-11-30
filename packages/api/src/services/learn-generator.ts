@@ -23,6 +23,8 @@ export interface LearnGenerationParams {
 	answerKind: string;
 	answerCount: number;
 	cardsPerAnswer: number;
+	/** Don't avoid the user's earlier cards: this pack may repeat them */
+	allowRepeats?: boolean;
 	model?: string;
 	userId: string;
 }
@@ -45,6 +47,7 @@ const kindKey = (s: string) => textKey(s).replace(/s$/, "");
  * matched: cards are excluded per answer instead, which only ever touches the answers being written.
  */
 async function priorCards(params: LearnGenerationParams): Promise<PriorCard[]> {
+	if (params.allowRepeats) return [];
 	const packs = await getDb().learnPack.findMany({
 		where: { ownerId: params.userId, id: { not: params.packId } },
 		select: { answerKind: true, cards: { select: { prompt: true, answer: true } } },

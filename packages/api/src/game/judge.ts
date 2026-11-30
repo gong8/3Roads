@@ -246,15 +246,20 @@ const TITLES = new Set(
 );
 const ACRONYM_SKIP = new Set(["of", "and", "for", "in", "on", "de"]);
 
-/** "ussr" for "Union of Soviet Socialist Republics", "uk" for "United Kingdom" */
+/**
+ * "ussr" for "Union of Soviet Socialist Republics", "uk" for "United Kingdom", "ww1" for
+ * "World War I". Numbers count whole, so "ww1" (or "wwi") is "World War 1".
+ */
 function acronymMatch(submitted: string, normalizedForm: string): boolean {
 	if (submitted.includes(" ") || submitted.length < 2) return false;
 	const words = normalizedForm.split(" ");
 	if (words.length < 2) return false;
-	const initials = (ws: string[]) => ws.map((w) => w[0]).join("");
-	return (
-		submitted === initials(words) ||
-		submitted === initials(words.filter((w) => !ACRONYM_SKIP.has(w)))
+	const initials = (ws: string[]) => ws.map((w) => (/^\d+$/.test(w) ? w : w[0])).join("");
+	// A trailing Roman numeral, "wwii", reads as its number, "ww2"
+	const numeral = submitted.match(/^([a-z]+?)([ivx]+)$/);
+	const forms = numeral ? [submitted, numeral[1] + romanToArabic(numeral[2])] : [submitted];
+	return forms.some(
+		(s) => s === initials(words) || s === initials(words.filter((w) => !ACRONYM_SKIP.has(w))),
 	);
 }
 
@@ -298,6 +303,8 @@ function heuristicMatch(submitted: string, form: string): boolean {
 	if (required.length > 0) {
 		const requiredWords = normalize(required.join(" "));
 		if (stemMatch(submitted, requiredWords) || stemMatch(submitted, normalizedForm)) return true;
+		// An acronym of the braced part: "ww1" for "{World War I}"
+		if (acronymMatch(submitted, requiredWords)) return true;
 		// Any run of the answer's words that contains the braced part: "van gogh" for
 		// "Vincent van {Gogh}", "bruegel the elder" for "Pieter {Bruegel} the Elder"
 		const formWords = normalizedForm.split(" ");

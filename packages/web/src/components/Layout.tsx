@@ -1,6 +1,24 @@
 import { Show, SignIn, UserButton } from "@clerk/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+
+/** Light/dark switch; index.html applies the saved choice before first paint */
+function ThemeToggle() {
+	const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+	const toggle = () => {
+		const next = !dark;
+		document.documentElement.classList.toggle("dark", next);
+		try {
+			localStorage.setItem("theme", next ? "dark" : "light");
+		} catch {}
+		setDark(next);
+	};
+	return (
+		<button type="button" onClick={toggle} title="toggle dark mode">
+			{dark ? "light" : "dark"}
+		</button>
+	);
+}
 
 function Nav({ account }: { account: ReactNode }) {
 	const { pathname } = useLocation();
@@ -23,6 +41,7 @@ function Nav({ account }: { account: ReactNode }) {
 				<Link to="/settings" className={`ml-auto ${pathname === "/settings" ? "underline" : ""}`}>
 					settings
 				</Link>
+				<ThemeToggle />
 				{account}
 			</nav>
 			<Outlet />

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { KindSelect } from "../components/KindSelect";
+import { DupeTag } from "../components/DupeTag";
+import { ANY_KIND, KindSelect } from "../components/KindSelect";
 import { ModelSelect, useModelChoice } from "../components/ModelSelect";
 import {
 	kindAndDescendants,
-	RECENT_RESULTS,
 	type LearnCategory,
 	type LearnPack,
+	RECENT_RESULTS,
 	useCreateLearnCategory,
 	useCreateLearnPack,
 	useDeleteLearnPack,
@@ -75,6 +76,7 @@ function NewPackForm() {
 	const kindName = (id: string) => kinds.find((k) => k.id === id)?.name ?? "";
 	const [answerCountStr, setAnswerCountStr] = useState("20");
 	const [cardsPerAnswerStr, setCardsPerAnswerStr] = useState("15");
+	const [allowRepeats, setAllowRepeats] = useState(false);
 	const answerCount = clamp(answerCountStr, MAX_ANSWERS);
 	const cardsPerAnswer = clamp(cardsPerAnswerStr, MAX_CARDS_PER_ANSWER);
 	const modelChoice = useModelChoice();
@@ -118,6 +120,7 @@ function NewPackForm() {
 					cardsPerAnswer,
 					model: modelChoice.model,
 					categoryId,
+					allowRepeats: allowRepeats || undefined,
 				};
 		create.mutate(body, {
 			onSuccess: () => {
@@ -246,6 +249,19 @@ function NewPackForm() {
 						</div>
 						<span className="pb-1 text-gray-600">≈ {answerCount * cardsPerAnswer} cards</span>
 					</div>
+					<div className="mb-3">
+						<label className="text-sm flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={allowRepeats}
+								onChange={(e) => setAllowRepeats(e.target.checked)}
+							/>
+							allow repeated cards
+							<span className="text-gray-400">
+								(may repeat cards from your earlier packs; marked <DupeTag />)
+							</span>
+						</label>
+					</div>
 				</>
 			)}
 			<div className="mb-3">
@@ -283,11 +299,13 @@ function TrainByKind({ packs }: { packs: LearnPack[] }) {
 	const [kind, setKind] = useState("");
 	const [side, setSide] = useState<"answer" | "prompt">("answer");
 	const [unlearntOnly, setUnlearntOnly] = useState(false);
-	const kindSet = kind ? kindAndDescendants(kinds, kind) : null;
+	const kindSet = kind && kind !== ANY_KIND ? kindAndDescendants(kinds, kind) : null;
 	const cards = packs
 		.filter((p) => {
+			if (p.status !== "complete" || !kind) return false;
+			if (kind === ANY_KIND) return true;
 			const id = side === "answer" ? p.answerKindId : p.promptKindId;
-			return p.status === "complete" && !!kindSet && !!id && kindSet.has(id);
+			return !!kindSet && !!id && kindSet.has(id);
 		})
 		.reduce((n, p) => n + (p.cardCount ?? 0) - (unlearntOnly ? (p.learntCount ?? 0) : 0), 0);
 	const select = "border border-black px-1 font-mono";
@@ -314,6 +332,7 @@ function TrainByKind({ packs }: { packs: LearnPack[] }) {
 				value={kind}
 				onChange={setKind}
 				placeholder="choose…"
+				anyLabel="anything"
 				className={select}
 			/>
 			<label className="flex items-center gap-1 text-gray-600">
@@ -455,6 +474,7 @@ export function Learn() {
 											) : (
 												p.name
 											)}
+											{p.allowRepeats && <DupeTag className="ml-2" />}
 											{p.status === "generating" && (
 												<span className="ml-2 text-xs text-gray-500 italic">generating…</span>
 											)}

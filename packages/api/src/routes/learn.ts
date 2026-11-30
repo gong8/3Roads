@@ -83,24 +83,35 @@ learnRoutes.get("/kinds", (c) =>
  * this kind or one under it, shaped like a pack. Each card carries its own pack's mode and labels,
  * since map, picture and text cards can mix.
  */
+const ANY_KIND = "any";
+
 learnRoutes.get("/kinds/:kindId/drill", async (c) => {
 	const user = currentUser(c);
 	const kind = c.req.param("kindId");
-	if (!isKind(kind)) return c.json({ error: "Unknown kind" }, 404);
+	// "any" trains every card the user can see, whatever its kind
+	const any = kind === ANY_KIND;
+	if (!any && !isKind(kind)) return c.json({ error: "Unknown kind" }, 404);
 	const side = c.req.query("side") === "prompt" ? "prompt" : "answer";
-	const kinds = kindAndDescendants(kind);
 	const packs = await getDb().learnPack.findMany({
 		where: {
 			...visibleTo(user.id),
 			status: "complete",
-			[side === "prompt" ? "promptKindId" : "answerKindId"]: { in: kinds },
+			...(any
+				? {}
+				: {
+						[side === "prompt" ? "promptKindId" : "answerKindId"]: { in: kindAndDescendants(kind) },
+					}),
 		},
 		include: { cards: cardsWithStats(user.id) },
 	});
-	const name = kindName(kind);
+	const name = any ? "anything" : kindName(kind);
 	return c.json({
 		id: `kind-${kind}-${side}`,
-		name: side === "answer" ? `every card naming a ${name}` : `every card showing a ${name}`,
+		name: any
+			? "every card"
+			: side === "answer"
+				? `every card naming a ${name}`
+				: `every card showing a ${name}`,
 		topic: name,
 		promptKind: side === "prompt" ? name : "card",
 		answerKind: side === "answer" ? name : "answer",
@@ -187,6 +198,8 @@ learnRoutes.post("/", async (c) => {
 		categoryId?: string;
 		promptKindId?: string;
 		answerKindId?: string;
+		/** Card packs: may repeat cards from the user's earlier packs */
+		allowRepeats?: boolean;
 	}>();
 	const topic = body.topic?.trim().slice(0, MAX_TOPIC_LENGTH);
 	const categoryId = await usableCategoryId(user.id, body.categoryId);
@@ -254,12 +267,14 @@ learnRoutes.post("/", async (c) => {
 
 	const answerCount = clampInt(body.answerCount, 20, MAX_ANSWERS);
 	const cardsPerAnswer = clampInt(body.cardsPerAnswer, 15, MAX_CARDS_PER_ANSWER);
+	const allowRepeats = body.allowRepeats === true;
 	const pack = await getDb().learnPack.create({
 		data: {
 			name: topic,
 			topic,
 			promptKind,
 			answerKind,
+			allowRepeats,
 			ownerId: user.id,
 			categoryId,
 			promptKindId,
@@ -278,6 +293,7 @@ learnRoutes.post("/", async (c) => {
 		answerKind,
 		answerCount,
 		cardsPerAnswer,
+		allowRepeats,
 		model,
 		userId: user.id,
 	});

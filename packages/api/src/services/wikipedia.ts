@@ -4,7 +4,13 @@
 const SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/";
 const SEARCH_URL = "https://en.wikipedia.org/w/api.php";
 const HEADERS = { "User-Agent": "3roads/1.0", Accept: "application/json" };
-const IMAGE_WIDTH = 1024;
+/**
+ * Wikimedia only serves thumbnails at its standard widths (HTTP 400 for others, e.g. 640 or 1024),
+ * so every width asked for must be one of these.
+ */
+export const THUMB_WIDTHS = [250, 330, 500, 960, 1280] as const;
+export type ThumbWidth = (typeof THUMB_WIDTHS)[number];
+const IMAGE_WIDTH: ThumbWidth = 960;
 /** Wikipedia rate-limits bursts (429); a pack's lookups wait and retry rather than lose the card */
 const MAX_TRIES = 5;
 const BASE_DELAY_MS = 1000;
@@ -30,7 +36,10 @@ async function fetchWithRetry(url: string): Promise<Response> {
  * The lead image of an English Wikipedia article, `width` px wide, or null if it has none.
  * Throws on HTTP errors.
  */
-export async function wikipediaImage(title: string, width = IMAGE_WIDTH): Promise<string | null> {
+export async function wikipediaImage(
+	title: string,
+	width: ThumbWidth = IMAGE_WIDTH,
+): Promise<string | null> {
 	const res = await fetchWithRetry(SUMMARY_URL + encodeURIComponent(title.replace(/ /g, "_")));
 	if (res.status === 404) return null;
 	if (!res.ok) throw new Error(`wikipedia ${res.status}`);
