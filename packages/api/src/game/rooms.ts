@@ -3,7 +3,16 @@ import type { WebSocket } from "ws";
 import { createInfiniteState, stopInfinite } from "./infinite.js";
 import { socketUsers } from "./socket-users.js";
 import { deleteAudio } from "./tts.js";
-import type { BonusData, CreateRoomMsg, ExternalPacket, GameMode, GameRoom, InfiniteState, Player, TossupData } from "./types.js";
+import type {
+	BonusData,
+	CreateRoomMsg,
+	ExternalPacket,
+	GameMode,
+	GameRoom,
+	InfiniteState,
+	Player,
+	TossupData,
+} from "./types.js";
 
 const log = createLogger("api:game:rooms");
 
@@ -67,7 +76,12 @@ export function toBonusData(b: DbBonus): BonusData {
 		category: b.category,
 		subcategory: b.subcategory,
 		difficulty: b.difficulty,
-		parts: b.parts.map((p) => ({ partNum: p.partNum, text: p.text, answer: p.answer, value: p.value })),
+		parts: b.parts.map((p) => ({
+			partNum: p.partNum,
+			text: p.text,
+			answer: p.answer,
+			value: p.value,
+		})),
 	};
 }
 
@@ -96,7 +110,11 @@ export async function createRoom(
 
 	if (infiniteOptions) {
 		// Questions arrive once the game is under way; the room starts empty
-		infinite = await createInfiniteState(socketUsers.get(ws), infiniteOptions, includeBonuses !== false);
+		infinite = await createInfiniteState(
+			socketUsers.get(ws),
+			infiniteOptions,
+			includeBonuses !== false,
+		);
 		tossups = [];
 		bonuses = [];
 		setName = `${infinite.theme} (infinite)`;
@@ -113,7 +131,10 @@ export async function createRoom(
 		// Only sets the creator can see: the public pool plus their own private ones.
 		const userId = socketUsers.get(ws);
 		const set = await db.questionSet.findFirst({
-			where: { id: questionSetId, OR: [{ isPrivate: false }, ...(userId ? [{ ownerId: userId }] : [])] },
+			where: {
+				id: questionSetId,
+				OR: [{ isPrivate: false }, ...(userId ? [{ ownerId: userId }] : [])],
+			},
 			include: {
 				tossups: { orderBy: { createdAt: "asc" } },
 				bonuses: {
@@ -188,7 +209,9 @@ export async function createRoom(
 	};
 
 	activeRooms.set(code, room);
-	log.info(`Room ${code} created by "${playerName}" — set="${setName}" mode=${mode} tossups=${tossups.length} bonuses=${bonuses.length}`);
+	log.info(
+		`Room ${code} created by "${playerName}" — set="${setName}" mode=${mode} tossups=${tossups.length} bonuses=${bonuses.length}`,
+	);
 
 	return { room, playerId };
 }
@@ -242,7 +265,9 @@ export function reconnectPlayer(
 			disc.player.ws = ws;
 			room.players.set(disc.player.id, disc.player);
 			room.lastActivity = Date.now();
-			log.info(`Room ${roomCode} — "${playerName}" reconnected (grace period) as ${disc.player.id}`);
+			log.info(
+				`Room ${roomCode} — "${playerName}" reconnected (grace period) as ${disc.player.id}`,
+			);
 			return { room, playerId: disc.player.id };
 		}
 	}
@@ -287,20 +312,25 @@ export function disconnectPlayer(roomCode: string, playerId: string): Player | n
 
 	// Grace period for reconnection
 	const key = `${roomCode}:${playerId}`;
-	const timeout = setTimeout(() => {
-		disconnectedPlayers.delete(key);
-		// If the player never came back, do full removal
-		const r = activeRooms.get(roomCode);
-		if (r && r.players.size === 0) {
-			cleanupRoom(roomCode);
-		} else if (r && player.isModerator) {
-			const next = r.players.values().next().value;
-			if (next) {
-				next.isModerator = true;
-				log.info(`Room ${roomCode} — "${next.name}" promoted to moderator (after disconnect timeout)`);
+	const timeout = setTimeout(
+		() => {
+			disconnectedPlayers.delete(key);
+			// If the player never came back, do full removal
+			const r = activeRooms.get(roomCode);
+			if (r && r.players.size === 0) {
+				cleanupRoom(roomCode);
+			} else if (r && player.isModerator) {
+				const next = r.players.values().next().value;
+				if (next) {
+					next.isModerator = true;
+					log.info(
+						`Room ${roomCode} — "${next.name}" promoted to moderator (after disconnect timeout)`,
+					);
+				}
 			}
-		}
-	}, 24 * 60 * 60_000);
+		},
+		24 * 60 * 60_000,
+	);
 
 	disconnectedPlayers.set(key, { roomCode, player, timeout });
 	log.info(`Room ${roomCode} — "${player.name}" disconnected, 24h grace period`);
@@ -336,7 +366,11 @@ setInterval(() => {
 		// Don't clean up rooms that have disconnected players waiting to reconnect
 		const hasDisconnected = [...disconnectedPlayers.values()].some((d) => d.roomCode === code);
 		if (hasDisconnected) continue;
-		if (room.players.size === 0 || (room.phase === "game_over" && idle > 5 * 60_000) || idle > 30 * 60_000) {
+		if (
+			room.players.size === 0 ||
+			(room.phase === "game_over" && idle > 5 * 60_000) ||
+			idle > 30 * 60_000
+		) {
 			cleanupRoom(code);
 		}
 	}

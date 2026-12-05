@@ -3,6 +3,7 @@ import type { WebSocket } from "ws";
 import {
 	broadcast,
 	broadcastPlayerList,
+	buildGameSync,
 	endGame,
 	handleAnswer,
 	handleAudioReady,
@@ -12,12 +13,11 @@ import {
 	nextQuestion,
 	overrideAnswer,
 	pauseGame,
+	pregenerateTTS,
 	resumeGame,
 	sendTo,
 	skipQuestion,
-	pregenerateTTS,
 	startGame,
-	buildGameSync,
 } from "./engine.js";
 import { infiniteStatus, topUpInfinite } from "./infinite.js";
 import {
@@ -28,7 +28,13 @@ import {
 	reconnectPlayer,
 	removePlayer,
 } from "./rooms.js";
-import type { ClientMessage, CreateRoomMsg, ExternalPacket, GameRoom, ServerMessage } from "./types.js";
+import type {
+	ClientMessage,
+	CreateRoomMsg,
+	ExternalPacket,
+	GameRoom,
+	ServerMessage,
+} from "./types.js";
 
 const log = createLogger("api:game:ws");
 
@@ -95,7 +101,19 @@ async function routeMessage(ws: WebSocket, msg: ClientMessage): Promise<void> {
 		entering.add(ws);
 		try {
 			if (msg.type === "create_room") {
-				await handleCreateRoom(ws, msg.questionSetId, msg.playerName, msg.mode, msg.ttsEnabled, msg.includeBonuses, msg.strictness, msg.msPerWord, msg.externalPacket, msg.infinite, msg.aiJudge);
+				await handleCreateRoom(
+					ws,
+					msg.questionSetId,
+					msg.playerName,
+					msg.mode,
+					msg.ttsEnabled,
+					msg.includeBonuses,
+					msg.strictness,
+					msg.msPerWord,
+					msg.externalPacket,
+					msg.infinite,
+					msg.aiJudge,
+				);
 			} else {
 				await handleJoinRoom(ws, msg.roomCode, msg.playerName);
 			}
@@ -179,9 +197,26 @@ async function handleCreateRoom(
 	infinite?: CreateRoomMsg["infinite"],
 	aiJudge?: boolean,
 ): Promise<void> {
-	const { room, playerId } = await createRoom(questionSetId, playerName, mode, ws, ttsEnabled ?? false, includeBonuses, strictness, msPerWord, externalPacket, infinite, aiJudge);
+	const { room, playerId } = await createRoom(
+		questionSetId,
+		playerName,
+		mode,
+		ws,
+		ttsEnabled ?? false,
+		includeBonuses,
+		strictness,
+		msPerWord,
+		externalPacket,
+		infinite,
+		aiJudge,
+	);
 	wsContext.set(ws, { roomCode: room.code, playerId });
-	sendRaw(ws, { type: "room_created", roomCode: room.code, playerId, packetName: room.questionSetName });
+	sendRaw(ws, {
+		type: "room_created",
+		roomCode: room.code,
+		playerId,
+		packetName: room.questionSetName,
+	});
 	broadcastPlayerList(room);
 
 	// Infinite rooms start writing straight away, so the first questions are ready sooner
@@ -196,11 +231,7 @@ async function handleCreateRoom(
 	}
 }
 
-async function handleJoinRoom(
-	ws: WebSocket,
-	roomCode: string,
-	playerName: string,
-): Promise<void> {
+async function handleJoinRoom(ws: WebSocket, roomCode: string, playerName: string): Promise<void> {
 	// Try reconnecting first
 	const reconnected = reconnectPlayer(roomCode, playerName, ws);
 	if (reconnected) {
@@ -310,7 +341,12 @@ function handleChatTyping(ws: WebSocket, text: string): void {
 	if (!ctx) return;
 	const player = ctx.room.players.get(ctx.playerId);
 	if (!player || typeof text !== "string") return;
-	broadcast(ctx.room, { type: "chat_typing", playerId: player.id, playerName: player.name, text: text.slice(0, MAX_CHAT_LENGTH) });
+	broadcast(ctx.room, {
+		type: "chat_typing",
+		playerId: player.id,
+		playerName: player.name,
+		text: text.slice(0, MAX_CHAT_LENGTH),
+	});
 }
 
 function handleChat(ws: WebSocket, text: string): void {
@@ -320,7 +356,13 @@ function handleChat(ws: WebSocket, text: string): void {
 	if (!player || typeof text !== "string") return;
 	const trimmed = text.trim().slice(0, MAX_CHAT_LENGTH);
 	if (!trimmed) return;
-	broadcast(ctx.room, { type: "chat", playerId: player.id, playerName: player.name, text: trimmed, sentAt: Date.now() });
+	broadcast(ctx.room, {
+		type: "chat",
+		playerId: player.id,
+		playerName: player.name,
+		text: trimmed,
+		sentAt: Date.now(),
+	});
 }
 
 async function handleSubmitAnswer(ws: WebSocket, answer: string): Promise<void> {
@@ -392,7 +434,10 @@ function handleKickPlayer(ws: WebSocket, targetPlayerId: string): void {
 	broadcastPlayerList(ctx.room);
 }
 
-function handleUpdateSettings(ws: WebSocket, msg: { strictness?: number; msPerWord?: number; aiJudge?: boolean }): void {
+function handleUpdateSettings(
+	ws: WebSocket,
+	msg: { strictness?: number; msPerWord?: number; aiJudge?: boolean },
+): void {
 	const ctx = requireModerator(ws);
 	if (!ctx) return;
 

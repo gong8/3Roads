@@ -55,7 +55,10 @@ export function Scoreboard({ players, currentPlayerId, teamMode = false, compact
 				<tbody>
 					{sorted.map((p) => (
 						<tr key={p.id} className={p.id === currentPlayerId ? "font-bold" : ""}>
-							<td className="py-1">{p.name}{p.isModerator ? " *" : ""}</td>
+							<td className="py-1">
+								{p.name}
+								{p.isModerator ? " *" : ""}
+							</td>
 							<td className="py-1 text-right">{p.score}</td>
 							{!compact && <td className="py-1 text-right">{p.score - p.bonusScore}</td>}
 							{!compact && <td className="py-1 text-right">{p.bonusScore}</td>}
@@ -70,7 +73,15 @@ export function Scoreboard({ players, currentPlayerId, teamMode = false, compact
 	);
 }
 
-function TeamTable({ players, label, currentPlayerId }: { players: PlayerScore[]; label: string; currentPlayerId: string | null }) {
+function TeamTable({
+	players,
+	label,
+	currentPlayerId,
+}: {
+	players: PlayerScore[];
+	label: string;
+	currentPlayerId: string | null;
+}) {
 	return (
 		<div className="mb-2">
 			<div className="text-xs text-gray-500 mb-1">team {label}</div>
@@ -78,9 +89,14 @@ function TeamTable({ players, label, currentPlayerId }: { players: PlayerScore[]
 				<tbody>
 					{players.map((p) => (
 						<tr key={p.id} className={p.id === currentPlayerId ? "font-bold" : ""}>
-							<td className="py-0.5">{p.name}{p.isModerator ? " *" : ""}</td>
+							<td className="py-0.5">
+								{p.name}
+								{p.isModerator ? " *" : ""}
+							</td>
 							<td className="py-0.5 text-right">{p.score}</td>
-							<td className="py-0.5 text-right text-gray-500">{p.score - p.bonusScore}T/{p.bonusScore}B</td>
+							<td className="py-0.5 text-right text-gray-500">
+								{p.score - p.bonusScore}T/{p.bonusScore}B
+							</td>
 							<td className="py-0.5 text-right">{p.powers}P</td>
 							<td className="py-0.5 text-right">{p.tens}T</td>
 							<td className="py-0.5 text-right">{p.negs}N</td>

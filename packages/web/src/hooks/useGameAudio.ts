@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { GameState } from "./useGameRoom";
 import { API_BASE, BASE_PATH } from "../lib/base-path";
+import type { GameState } from "./useGameRoom";
 
-const AUDIO_BASE = import.meta.env.DEV && BASE_PATH === "/"
-	? `http://${window.location.hostname}:7001/api`
-	: API_BASE;
+const AUDIO_BASE =
+	import.meta.env.DEV && BASE_PATH === "/"
+		? `http://${window.location.hostname}:7001/api`
+		: API_BASE;
 
 export function useGameAudio(state: GameState, sendAudioReady: () => void): void {
 	const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -21,26 +22,33 @@ export function useGameAudio(state: GameState, sendAudioReady: () => void): void
 		}
 	}, []);
 
-	const play = useCallback((url: string) => {
-		console.log("[tts] play", url);
-		// Clean up previous audio element properly
-		const old = audioRef.current;
-		if (old) {
-			old.pause();
-			old.removeAttribute("src");
-			old.load();
-		}
-		const a = new Audio(`${AUDIO_BASE}${url}`);
-		audioRef.current = a;
-		// Signal server when audio actually starts playing
-		a.addEventListener("playing", () => {
-			console.log("[tts] audio playing — sending audio_ready");
-			sendAudioReady();
-		}, { once: true });
-		a.play().catch((err) => {
-			console.warn("[tts] autoplay blocked:", err);
-		});
-	}, [sendAudioReady]);
+	const play = useCallback(
+		(url: string) => {
+			console.log("[tts] play", url);
+			// Clean up previous audio element properly
+			const old = audioRef.current;
+			if (old) {
+				old.pause();
+				old.removeAttribute("src");
+				old.load();
+			}
+			const a = new Audio(`${AUDIO_BASE}${url}`);
+			audioRef.current = a;
+			// Signal server when audio actually starts playing
+			a.addEventListener(
+				"playing",
+				() => {
+					console.log("[tts] audio playing — sending audio_ready");
+					sendAudioReady();
+				},
+				{ once: true },
+			);
+			a.play().catch((err) => {
+				console.warn("[tts] autoplay blocked:", err);
+			});
+		},
+		[sendAudioReady],
+	);
 
 	// Play tossup audio
 	const tossupAudioUrl = state.tossup?.audioUrl;
@@ -82,12 +90,16 @@ export function useGameAudio(state: GameState, sendAudioReady: () => void): void
 			console.log("[tts] pause (", phase, ")");
 			a.pause();
 		} else if (
-			(phase === "reading_tossup" && (prev === "judging" || prev === "awaiting_answer" || prev === "paused")) ||
+			(phase === "reading_tossup" &&
+				(prev === "judging" || prev === "awaiting_answer" || prev === "paused")) ||
 			(phase === "reading_bonus" && prev === "paused")
 		) {
 			console.log("[tts] resume (", phase, "from", prev, ")");
 			a.play().catch(() => {});
-		} else if (phase !== prev && (phase === "between_questions" || phase === "game_over" || phase === "lobby")) {
+		} else if (
+			phase !== prev &&
+			(phase === "between_questions" || phase === "game_over" || phase === "lobby")
+		) {
 			console.log("[tts] stop (phase:", phase, ")");
 			stop();
 		}

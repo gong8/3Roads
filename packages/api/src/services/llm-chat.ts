@@ -1,7 +1,13 @@
 import { createLogger } from "@3roads/shared";
 import { getAccessToken, RESOURCE } from "./chatgpt-auth.js";
 import { LineBuffer } from "./line-buffer.js";
-import { answerLeaks, type BonusInput, saveBonuses, saveTossups, type TossupInput } from "./question-store.js";
+import {
+	answerLeaks,
+	type BonusInput,
+	saveBonuses,
+	saveTossups,
+	type TossupInput,
+} from "./question-store.js";
 
 // Inference runs on the signed-in user's ChatGPT plan through the Responses API.
 // Requests follow the plan-usage rules: store:false, stream:true, instructions
@@ -62,7 +68,11 @@ export function openRouterEnabled(): boolean {
  * The OpenRouter account's balance in USD: credits bought, used, and left. The account
  * balance is the real limit (a key's own cap can be higher), so this reads /credits.
  */
-export async function openRouterCredits(): Promise<{ total: number; used: number; remaining: number }> {
+export async function openRouterCredits(): Promise<{
+	total: number;
+	used: number;
+	remaining: number;
+}> {
 	const key = process.env.OPENROUTER_API_KEY;
 	if (!key) throw new LlmError("OPENROUTER_API_KEY is not set", "openrouter_disabled");
 	const res = await fetch("https://openrouter.ai/api/v1/credits", {
@@ -70,7 +80,9 @@ export async function openRouterCredits(): Promise<{ total: number; used: number
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!res.ok) throw new LlmError(`OpenRouter credits returned ${res.status}`);
-	const { data } = (await res.json()) as { data?: { total_credits?: number; total_usage?: number } };
+	const { data } = (await res.json()) as {
+		data?: { total_credits?: number; total_usage?: number };
+	};
 	const total = data?.total_credits ?? 0;
 	const used = data?.total_usage ?? 0;
 	return { total, used, remaining: total - used };
@@ -97,7 +109,10 @@ export async function canUseModel(userId: string, model?: string): Promise<boole
 }
 
 /** The model to use when the caller has no preference: the user's ChatGPT plan, else OpenRouter, else null. */
-export async function defaultModelFor(userId: string | undefined, chatgptModel = DEFAULT_MODEL): Promise<string | null> {
+export async function defaultModelFor(
+	userId: string | undefined,
+	chatgptModel = DEFAULT_MODEL,
+): Promise<string | null> {
 	if (userId && (await getAccessToken(userId).catch(() => null))) return chatgptModel;
 	return openRouterEnabled() ? DEFAULT_OPENROUTER_MODEL : null;
 }
@@ -143,7 +158,11 @@ const tossupSchema = {
 	type: "object",
 	properties: {
 		question: { type: "string", description: "The tossup question text" },
-		answer: { type: "string", description: "The answer to the tossup, with the part a player must say wrapped in {braces}, e.g. \"{Bakerloo} line\"" },
+		answer: {
+			type: "string",
+			description:
+				'The answer to the tossup, with the part a player must say wrapped in {braces}, e.g. "{Bakerloo} line"',
+		},
 		powerMarkIndex: { type: "number", description: "Character index of the power mark (*)" },
 		category: { type: "string", description: "Question category (e.g., Science, History)" },
 		subcategory: { type: "string", description: "Question subcategory" },
@@ -157,18 +176,38 @@ const bonusSchema = {
 	properties: {
 		leadin: { type: "string", description: "The bonus leadin text" },
 		part1Text: { type: "string" },
-		part1Answer: { type: "string", description: "Answer, with the part a player must say wrapped in {braces}, e.g. \"{Bakerloo} line\"" },
+		part1Answer: {
+			type: "string",
+			description:
+				'Answer, with the part a player must say wrapped in {braces}, e.g. "{Bakerloo} line"',
+		},
 		part2Text: { type: "string" },
-		part2Answer: { type: "string", description: "Answer, with the part a player must say wrapped in {braces}, e.g. \"{Bakerloo} line\"" },
+		part2Answer: {
+			type: "string",
+			description:
+				'Answer, with the part a player must say wrapped in {braces}, e.g. "{Bakerloo} line"',
+		},
 		part3Text: { type: "string" },
-		part3Answer: { type: "string", description: "Answer, with the part a player must say wrapped in {braces}, e.g. \"{Bakerloo} line\"" },
+		part3Answer: {
+			type: "string",
+			description:
+				'Answer, with the part a player must say wrapped in {braces}, e.g. "{Bakerloo} line"',
+		},
 		category: { type: "string", description: "Question category (e.g., Science, History)" },
 		subcategory: { type: "string" },
 		difficulty: { type: "string" },
 	},
 	required: [
-		"leadin", "part1Text", "part1Answer", "part2Text", "part2Answer", "part3Text", "part3Answer",
-		"category", "subcategory", "difficulty",
+		"leadin",
+		"part1Text",
+		"part1Answer",
+		"part2Text",
+		"part2Answer",
+		"part3Text",
+		"part3Answer",
+		"category",
+		"subcategory",
+		"difficulty",
 	],
 };
 
@@ -186,7 +225,10 @@ const SAVE_TOOLS: NamespaceTool[] = [
 				description: "Save multiple quiz bowl tossups to the set in one call.",
 				parameters: {
 					type: "object",
-					properties: { setId: { type: "string" }, tossups: { type: "array", items: tossupSchema } },
+					properties: {
+						setId: { type: "string" },
+						tossups: { type: "array", items: tossupSchema },
+					},
 					required: ["tossups"],
 				},
 			},
@@ -204,18 +246,26 @@ const SAVE_TOOLS: NamespaceTool[] = [
 	},
 ];
 
-async function callSaveTool(setId: string, call: FunctionCall): Promise<{ text: string; isError: boolean }> {
+async function callSaveTool(
+	setId: string,
+	call: FunctionCall,
+): Promise<{ text: string; isError: boolean }> {
 	let args: { tossups?: TossupInput[]; bonuses?: BonusInput[] };
 	try {
 		args = call.arguments ? JSON.parse(call.arguments) : {};
 	} catch (err) {
-		return { text: `Error: invalid JSON arguments: ${err instanceof Error ? err.message : err}`, isError: true };
+		return {
+			text: `Error: invalid JSON arguments: ${err instanceof Error ? err.message : err}`,
+			isError: true,
+		};
 	}
 	try {
 		// Generated questions that name their own answer are sent back to be rewritten, not saved
 		const leaks =
 			call.name === `${TOOL_PREFIX}save_tossups_batch`
-				? answerLeaks((args.tossups ?? []).map((t) => ({ text: t.question ?? "", answer: t.answer ?? "" })))
+				? answerLeaks(
+						(args.tossups ?? []).map((t) => ({ text: t.question ?? "", answer: t.answer ?? "" })),
+					)
 				: answerLeaks(
 						(args.bonuses ?? []).flatMap((b) => [
 							{ text: b.part1Text ?? "", answer: b.part1Answer ?? "" },
@@ -285,7 +335,10 @@ export async function streamResponse(options: {
 		try {
 			code = (JSON.parse(text) as { error?: { code?: string } }).error?.code;
 		} catch {}
-		throw new LlmError(`OpenAI ${res.status}${code ? ` (${code})` : ""}: ${text.slice(0, 300)}`, code);
+		throw new LlmError(
+			`OpenAI ${res.status}${code ? ` (${code})` : ""}: ${text.slice(0, 300)}`,
+			code,
+		);
 	}
 
 	let content = "";
@@ -321,7 +374,11 @@ export async function streamResponse(options: {
 					break;
 				case "response.output_item.done":
 					if (msg.item?.type === "function_call") {
-						calls.push({ call_id: msg.item.call_id, name: msg.item.name, arguments: msg.item.arguments ?? "" });
+						calls.push({
+							call_id: msg.item.call_id,
+							name: msg.item.name,
+							arguments: msg.item.arguments ?? "",
+						});
 					}
 					break;
 				case "response.completed":
@@ -331,7 +388,10 @@ export async function streamResponse(options: {
 				case "response.incomplete":
 				case "error": {
 					const err = msg.response?.error ?? msg.error ?? msg;
-					throw new LlmError(`OpenAI ${msg.type}: ${err.message ?? JSON.stringify(err).slice(0, 300)}`, err.code);
+					throw new LlmError(
+						`OpenAI ${msg.type}: ${err.message ?? JSON.stringify(err).slice(0, 300)}`,
+						err.code,
+					);
 				}
 			}
 		}
@@ -353,7 +413,10 @@ interface ChatMessage {
 
 // Chat completions has no tool namespaces: the same save tools, flattened
 const OPENROUTER_TOOLS = SAVE_TOOLS.flatMap((ns) =>
-	ns.tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
+	ns.tools.map((t) => ({
+		type: "function" as const,
+		function: { name: t.name, description: t.description, parameters: t.parameters },
+	})),
 );
 
 async function streamOpenRouter(options: {
@@ -368,7 +431,11 @@ async function streamOpenRouter(options: {
 
 	const res = await fetch(OPENROUTER_URL, {
 		method: "POST",
-		headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "X-Title": "3Roads" },
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${key}`,
+			"X-Title": "3Roads",
+		},
 		body: JSON.stringify({
 			model: options.model,
 			messages: options.messages,
@@ -402,7 +469,8 @@ async function streamOpenRouter(options: {
 			} catch {
 				continue;
 			}
-			if (msg.error) throw new LlmError(`OpenRouter: ${msg.error.message ?? JSON.stringify(msg.error)}`);
+			if (msg.error)
+				throw new LlmError(`OpenRouter: ${msg.error.message ?? JSON.stringify(msg.error)}`);
 			if (typeof msg.usage?.cost === "number") cost += msg.usage.cost;
 
 			const delta = msg.choices?.[0]?.delta;
@@ -418,7 +486,10 @@ async function streamOpenRouter(options: {
 					call = { call_id: d.id || `tool_${index}`, name: d.function?.name ?? "", arguments: "" };
 					calls.set(index, call);
 					log.info(`streamOpenRouter — tool_call_start: ${call.name} (${call.call_id})`);
-					options.emit?.("tool_call_start", JSON.stringify({ toolCallId: call.call_id, toolName: call.name }));
+					options.emit?.(
+						"tool_call_start",
+						JSON.stringify({ toolCallId: call.call_id, toolName: call.name }),
+					);
 				}
 				if (d.function?.arguments) call.arguments += d.function.arguments;
 			}
@@ -465,7 +536,11 @@ async function runOpenRouterLoop(options: {
 		messages.push({
 			role: "assistant",
 			content: content || null,
-			tool_calls: calls.map((c) => ({ id: c.call_id, type: "function", function: { name: c.name, arguments: c.arguments } })),
+			tool_calls: calls.map((c) => ({
+				id: c.call_id,
+				type: "function",
+				function: { name: c.name, arguments: c.arguments },
+			})),
 		});
 		for (const call of calls) {
 			let args: unknown = {};
@@ -473,11 +548,17 @@ async function runOpenRouterLoop(options: {
 				args = call.arguments ? JSON.parse(call.arguments) : {};
 			} catch {}
 			log.info(`runOpenRouterLoop — tool_call_complete: ${call.name} (${call.call_id})`);
-			options.emit?.("tool_call_args", JSON.stringify({ toolCallId: call.call_id, toolName: call.name, args }));
+			options.emit?.(
+				"tool_call_args",
+				JSON.stringify({ toolCallId: call.call_id, toolName: call.name, args }),
+			);
 
 			const { text, isError } = await callSaveTool(options.setId, call);
 			if (isError) log.warn(`runOpenRouterLoop — tool ${call.name} error: ${text.slice(0, 300)}`);
-			options.emit?.("tool_result", JSON.stringify({ toolCallId: call.call_id, result: text, isError }));
+			options.emit?.(
+				"tool_result",
+				JSON.stringify({ toolCallId: call.call_id, result: text, isError }),
+			);
 			messages.push({ role: "tool", tool_call_id: call.call_id, content: text });
 		}
 	}
@@ -501,14 +582,18 @@ async function runAgentLoop(options: {
 }): Promise<string> {
 	const startMs = performance.now();
 	if (isOpenRouterModel(options.model)) {
-		log.info(`runAgentLoop START — openrouter model=${options.model} set=${options.setId ?? "-"} prompt=${options.prompt.length} chars`);
+		log.info(
+			`runAgentLoop START — openrouter model=${options.model} set=${options.setId ?? "-"} prompt=${options.prompt.length} chars`,
+		);
 		const result = await runOpenRouterLoop({ ...options, model: options.model! });
 		log.info(`runAgentLoop DONE — ${(performance.now() - startMs).toFixed(0)}ms`);
 		return result;
 	}
 
 	const model = resolveModel(options.model);
-	log.info(`runAgentLoop START — model=${model} set=${options.setId ?? "-"} prompt=${options.prompt.length} chars`);
+	log.info(
+		`runAgentLoop START — model=${model} set=${options.setId ?? "-"} prompt=${options.prompt.length} chars`,
+	);
 
 	// store:false means no server-side history: every turn resends the whole conversation.
 	const input: InputItem[] = [{ role: "user", content: options.prompt }];
@@ -517,7 +602,8 @@ async function runAgentLoop(options: {
 	for (let turn = 1; turn <= MAX_TURNS; turn++) {
 		// Fetched per turn: the server refreshes the user's grant when it nears expiry.
 		const token = options.userId ? await getAccessToken(options.userId) : null;
-		if (!token) throw new LlmError("ChatGPT is not connected. Connect it in settings.", "not_connected");
+		if (!token)
+			throw new LlmError("ChatGPT is not connected. Connect it in settings.", "not_connected");
 		const { content, calls } = await streamResponse({
 			token,
 			model,
@@ -537,11 +623,17 @@ async function runAgentLoop(options: {
 				args = call.arguments ? JSON.parse(call.arguments) : {};
 			} catch {}
 			log.info(`runAgentLoop — tool_call_complete: ${call.name} (${call.call_id})`);
-			options.emit?.("tool_call_args", JSON.stringify({ toolCallId: call.call_id, toolName: call.name, args }));
+			options.emit?.(
+				"tool_call_args",
+				JSON.stringify({ toolCallId: call.call_id, toolName: call.name, args }),
+			);
 
 			const { text, isError } = await callSaveTool(options.setId, call);
 			if (isError) log.warn(`runAgentLoop — tool ${call.name} error: ${text.slice(0, 300)}`);
-			options.emit?.("tool_result", JSON.stringify({ toolCallId: call.call_id, result: text, isError }));
+			options.emit?.(
+				"tool_result",
+				JSON.stringify({ toolCallId: call.call_id, result: text, isError }),
+			);
 			input.push({ type: "function_call", ...call });
 			input.push({ type: "function_call_output", call_id: call.call_id, output: text });
 		}
@@ -590,7 +682,9 @@ export function runLlmChatSimple(options: LlmChatOptions): Promise<string> {
 }
 
 /** Tool-using generation run streamed as SSE events. */
-export function streamLlmChat(options: LlmChatOptions & { setId: string }): ReadableStream<Uint8Array> {
+export function streamLlmChat(
+	options: LlmChatOptions & { setId: string },
+): ReadableStream<Uint8Array> {
 	const encoder = new TextEncoder();
 
 	return new ReadableStream({

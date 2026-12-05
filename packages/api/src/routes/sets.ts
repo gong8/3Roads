@@ -39,7 +39,10 @@ setsRoutes.get("/:id", async (c) => {
 		where: { id, ...visibleTo(user.id) },
 		include: {
 			tossups: { orderBy: { createdAt: "asc" } },
-			bonuses: { orderBy: { createdAt: "asc" }, include: { parts: { orderBy: { partNum: "asc" } } } },
+			bonuses: {
+				orderBy: { createdAt: "asc" },
+				include: { parts: { orderBy: { partNum: "asc" } } },
+			},
 		},
 	});
 	if (!set) return c.json({ error: "Set not found" }, 404);
@@ -51,7 +54,12 @@ setsRoutes.get("/:id", async (c) => {
 setsRoutes.patch("/:id", async (c) => {
 	const user = currentUser(c);
 	const { id } = c.req.param();
-	const body = await c.req.json<{ name?: string; theme?: string; folderId?: string | null; isPrivate?: boolean }>();
+	const body = await c.req.json<{
+		name?: string;
+		theme?: string;
+		folderId?: string | null;
+		isPrivate?: boolean;
+	}>();
 	const db = getDb();
 
 	const data: Record<string, unknown> = {};

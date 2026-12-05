@@ -53,11 +53,13 @@ const b64url = (bytes: Buffer) => bytes.toString("base64url");
 
 // Stable, non-secret host ID for this 3Roads install (OpenAI asks for a persistent one).
 const HOST_FILE =
-	process.env.CHATGPT_HOST_FILE ?? join(dirname(fileURLToPath(import.meta.url)), "../../../../data/chatgpt-host.json");
+	process.env.CHATGPT_HOST_FILE ??
+	join(dirname(fileURLToPath(import.meta.url)), "../../../../data/chatgpt-host.json");
 let hostId: string | undefined;
 function getHostId(): string {
 	if (hostId) return hostId;
-	if (existsSync(HOST_FILE)) hostId = (JSON.parse(readFileSync(HOST_FILE, "utf8")) as { hostId: string }).hostId;
+	if (existsSync(HOST_FILE))
+		hostId = (JSON.parse(readFileSync(HOST_FILE, "utf8")) as { hostId: string }).hostId;
 	else {
 		hostId = `urn:uuid:${randomUUID()}`;
 		writeFileSync(HOST_FILE, JSON.stringify({ hostId }));
@@ -67,7 +69,10 @@ function getHostId(): string {
 
 // One sign-in in progress per user; only signed-in (allowlisted) users reach this.
 const PENDING_TTL = 10 * 60_000;
-const pending = new Map<string, { state: string; verifier: string; nonce: string; clientId: string; createdAt: number }>();
+const pending = new Map<
+	string,
+	{ state: string; verifier: string; nonce: string; clientId: string; createdAt: number }
+>();
 
 function parseEarliest(value: TokenResponse["earliest_refresh_at"]): Date | null {
 	if (value == null) return null;
@@ -123,15 +128,24 @@ export async function beginLogin(userId: string): Promise<string> {
 }
 
 /** Finishes connecting ChatGPT from the callback URL the user pasted. */
-export async function completeLogin(userId: string, pastedUrl: string): Promise<{ email?: string }> {
+export async function completeLogin(
+	userId: string,
+	pastedUrl: string,
+): Promise<{ email?: string }> {
 	let query: URLSearchParams;
 	try {
 		query = new URL(pastedUrl.trim()).searchParams;
 	} catch {
-		throw new AuthError("That doesn't look like a URL. Paste the whole address from the address bar.");
+		throw new AuthError(
+			"That doesn't look like a URL. Paste the whole address from the address bar.",
+		);
 	}
 	const attempt = pending.get(userId);
-	if (!attempt || attempt.state !== query.get("state") || Date.now() - attempt.createdAt > PENDING_TTL) {
+	if (
+		!attempt ||
+		attempt.state !== query.get("state") ||
+		Date.now() - attempt.createdAt > PENDING_TTL
+	) {
 		throw new AuthError("Unknown or expired sign-in attempt. Start again.");
 	}
 	pending.delete(userId);
@@ -141,8 +155,10 @@ export async function completeLogin(userId: string, pastedUrl: string): Promise<
 	const code = query.get("code");
 	if (!code) throw new AuthError("The URL has no authorization code");
 	// New registrations receive their issued client ID on the callback.
-	const clientId = attempt.clientId === "dynamic_agent_client" ? query.get("client_id") : attempt.clientId;
-	if (!clientId?.startsWith("oaiapp_")) throw new AuthError("Callback did not include an issued client ID");
+	const clientId =
+		attempt.clientId === "dynamic_agent_client" ? query.get("client_id") : attempt.clientId;
+	if (!clientId?.startsWith("oaiapp_"))
+		throw new AuthError("Callback did not include an issued client ID");
 
 	const tokens = await tokenRequest({
 		grant_type: "authorization_code",
@@ -152,12 +168,15 @@ export async function completeLogin(userId: string, pastedUrl: string): Promise<
 		redirect_uri: REDIRECT_URI,
 		resource: RESOURCE,
 	});
-	if (!tokens.id_token || !tokens.refresh_token) throw new AuthError("Token response is missing an ID or refresh token");
+	if (!tokens.id_token || !tokens.refresh_token)
+		throw new AuthError("Token response is missing an ID or refresh token");
 
 	// ponytail: the ID token came straight from OpenAI's token endpoint over TLS, which
 	// OIDC Core 3.1.3.7 accepts in place of a signature check. It is only read for the
 	// nonce and the email shown in settings; 3Roads identity comes from Clerk.
-	const claims = JSON.parse(Buffer.from(tokens.id_token.split(".")[1] ?? "", "base64url").toString("utf8")) as {
+	const claims = JSON.parse(
+		Buffer.from(tokens.id_token.split(".")[1] ?? "", "base64url").toString("utf8"),
+	) as {
 		nonce?: string;
 		aud?: string | string[];
 		email?: string;
@@ -179,7 +198,11 @@ export async function completeLogin(userId: string, pastedUrl: string): Promise<
 		expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
 		earliestRefreshAt: parseEarliest(tokens.earliest_refresh_at),
 	};
-	await getDb().chatGPTConnection.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+	await getDb().chatGPTConnection.upsert({
+		where: { userId },
+		create: { userId, ...data },
+		update: data,
+	});
 	log.info(`completeLogin — connected ChatGPT for user ${userId}`);
 	return { email: data.email ?? undefined };
 }
@@ -224,13 +247,19 @@ export async function getAccessToken(userId: string): Promise<string | null> {
 				return tokens.access_token;
 			} catch (err) {
 				if (err instanceof AuthError && UNUSABLE_REFRESH.has(err.code ?? "")) {
-					log.warn(`getAccessToken — refresh rejected (${err.code}) for user ${userId}, disconnecting`);
-					await getDb().chatGPTConnection.delete({ where: { userId } }).catch(() => {});
+					log.warn(
+						`getAccessToken — refresh rejected (${err.code}) for user ${userId}, disconnecting`,
+					);
+					await getDb()
+						.chatGPTConnection.delete({ where: { userId } })
+						.catch(() => {});
 					return null;
 				}
 				// A transient failure (network, 5xx) shouldn't fail callers while the token still works.
 				if (Date.now() < conn.expiresAt.getTime()) {
-					log.warn(`getAccessToken — refresh failed for user ${userId}, using current token: ${err instanceof Error ? err.message : err}`);
+					log.warn(
+						`getAccessToken — refresh failed for user ${userId}, using current token: ${err instanceof Error ? err.message : err}`,
+					);
 					return conn.accessToken;
 				}
 				throw err;
@@ -244,8 +273,13 @@ export async function getAccessToken(userId: string): Promise<string | null> {
 }
 
 export async function connectionStatus(userId: string) {
-	const conn = await getDb().chatGPTConnection.findUnique({ where: { userId }, select: { email: true } });
-	return conn ? { connected: true as const, email: conn.email ?? undefined } : { connected: false as const };
+	const conn = await getDb().chatGPTConnection.findUnique({
+		where: { userId },
+		select: { email: true },
+	});
+	return conn
+		? { connected: true as const, email: conn.email ?? undefined }
+		: { connected: false as const };
 }
 
 export async function disconnect(userId: string): Promise<void> {
@@ -256,7 +290,11 @@ export async function disconnect(userId: string): Promise<void> {
 	await fetch(revokeUrl, {
 		method: "POST",
 		headers: { "content-type": "application/x-www-form-urlencoded" },
-		body: new URLSearchParams({ token: conn.refreshToken, token_type_hint: "refresh_token", client_id: conn.clientId }),
+		body: new URLSearchParams({
+			token: conn.refreshToken,
+			token_type_hint: "refresh_token",
+			client_id: conn.clientId,
+		}),
 		signal: AbortSignal.timeout(15_000),
 	}).catch(() => {});
 }

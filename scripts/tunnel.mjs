@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { spawn, execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -40,7 +40,13 @@ await new Promise((r) => setTimeout(r, 2000));
 console.log(`\n  Starting tunnel → https://${HOSTNAME}\n`);
 const tunnel = spawn(
 	"cloudflared",
-	["tunnel", "--config", path.join(process.env.HOME, ".cloudflared/config-3roads.yml"), "run", TUNNEL_NAME],
+	[
+		"tunnel",
+		"--config",
+		path.join(process.env.HOME, ".cloudflared/config-3roads.yml"),
+		"run",
+		TUNNEL_NAME,
+	],
 	{ stdio: "inherit" },
 );
 

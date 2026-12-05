@@ -45,7 +45,10 @@ const LEAK_STOPWORDS = new Set(["the", "and", "of", "for", "with", "from", "this
  */
 function giveawayWords(answer: string): string[] {
 	const words = (text: string) =>
-		text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !LEAK_STOPWORDS.has(w));
+		text
+			.toLowerCase()
+			.split(/[^a-z0-9]+/)
+			.filter((w) => w.length >= 4 && !LEAK_STOPWORDS.has(w));
 	const required = [...answer.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).join(" ");
 	if (required) return words(required);
 	const all = words(answer.replace(/\s*\[[^\]]*\]/g, ""));
@@ -58,7 +61,8 @@ export function answerLeaks(questions: { text: string; answer: string }[]): stri
 	questions.forEach(({ text, answer }, i) => {
 		const textWords = new Set(text.toLowerCase().split(/[^a-z0-9]+/));
 		const named = giveawayWords(answer).filter((w) => textWords.has(w));
-		if (named.length > 0) leaks.push(`#${i + 1} (answer "${answer}") contains "${named.join('", "')}"`);
+		if (named.length > 0)
+			leaks.push(`#${i + 1} (answer "${answer}") contains "${named.join('", "')}"`);
 	});
 	return leaks;
 }
@@ -69,7 +73,9 @@ export async function saveTossups(setId: string, tossups: TossupInput[]) {
 	}
 	for (const t of tossups) {
 		if (!t.question || !t.answer || !t.category || !t.subcategory || !t.difficulty) {
-			throw new InvalidQuestions("Each tossup requires question, answer, category, subcategory, and difficulty");
+			throw new InvalidQuestions(
+				"Each tossup requires question, answer, category, subcategory, and difficulty",
+			);
 		}
 	}
 	return getDb().$transaction(async (tx) => {
@@ -96,10 +102,15 @@ export async function saveBonuses(setId: string, bonuses: BonusInput[]) {
 	for (const b of bonuses) {
 		if (
 			!b.leadin ||
-			!b.part1Text || !b.part1Answer ||
-			!b.part2Text || !b.part2Answer ||
-			!b.part3Text || !b.part3Answer ||
-			!b.category || !b.subcategory || !b.difficulty
+			!b.part1Text ||
+			!b.part1Answer ||
+			!b.part2Text ||
+			!b.part2Answer ||
+			!b.part3Text ||
+			!b.part3Answer ||
+			!b.category ||
+			!b.subcategory ||
+			!b.difficulty
 		) {
 			throw new InvalidQuestions(
 				"Each bonus requires leadin, all 3 parts (text + answer), category, subcategory, and difficulty",
@@ -109,13 +120,37 @@ export async function saveBonuses(setId: string, bonuses: BonusInput[]) {
 	return getDb().$transaction(async (tx) => {
 		for (const b of bonuses) {
 			const bonus = await tx.bonus.create({
-				data: { setId, leadin: b.leadin, category: b.category, subcategory: b.subcategory, difficulty: b.difficulty },
+				data: {
+					setId,
+					leadin: b.leadin,
+					category: b.category,
+					subcategory: b.subcategory,
+					difficulty: b.difficulty,
+				},
 			});
 			await tx.bonusPart.createMany({
 				data: [
-					{ bonusId: bonus.id, partNum: 1, text: b.part1Text, answer: tidyAnswerBraces(b.part1Answer), value: 10 },
-					{ bonusId: bonus.id, partNum: 2, text: b.part2Text, answer: tidyAnswerBraces(b.part2Answer), value: 10 },
-					{ bonusId: bonus.id, partNum: 3, text: b.part3Text, answer: tidyAnswerBraces(b.part3Answer), value: 10 },
+					{
+						bonusId: bonus.id,
+						partNum: 1,
+						text: b.part1Text,
+						answer: tidyAnswerBraces(b.part1Answer),
+						value: 10,
+					},
+					{
+						bonusId: bonus.id,
+						partNum: 2,
+						text: b.part2Text,
+						answer: tidyAnswerBraces(b.part2Answer),
+						value: 10,
+					},
+					{
+						bonusId: bonus.id,
+						partNum: 3,
+						text: b.part3Text,
+						answer: tidyAnswerBraces(b.part3Answer),
+						value: 10,
+					},
 				],
 			});
 		}

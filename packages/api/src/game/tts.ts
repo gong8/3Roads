@@ -1,4 +1,4 @@
-import { resolve, dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { createLogger } from "@3roads/shared";
@@ -7,7 +7,9 @@ const log = createLogger("api:game:tts");
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MODEL_DIR = resolve(__dirname, "../../../../data/models/kokoro-82m-timestamped");
+
 import { existsSync } from "node:fs";
+
 const WORKER_TS = resolve(__dirname, "tts-worker.ts");
 const WORKER_JS = resolve(__dirname, "tts-worker.js");
 const WORKER_PATH = existsSync(WORKER_TS) ? WORKER_TS : WORKER_JS;
@@ -66,7 +68,13 @@ interface PoolWorker {
 let pool: PoolWorker[] = [];
 let poolReady: Promise<void> | null = null;
 let nextId = 0;
-const queue: Array<{ id: number; text: string; words: string[]; resolve: (v: TtsResult) => void; reject: (e: Error) => void }> = [];
+const queue: Array<{
+	id: number;
+	text: string;
+	words: string[];
+	resolve: (v: TtsResult) => void;
+	reject: (e: Error) => void;
+}> = [];
 
 function spawnWorker(index: number): Promise<PoolWorker> {
 	return new Promise((resolveReady, rejectReady) => {
@@ -89,7 +97,11 @@ function spawnWorker(index: number): Promise<PoolWorker> {
 				if (p) {
 					pw.pending.delete(msg.id);
 					pw.busy = false;
-					p.resolve({ wav: msg.wav, durationMs: msg.durationMs, wordDelays: msg.wordDelays ?? null });
+					p.resolve({
+						wav: msg.wav,
+						durationMs: msg.durationMs,
+						wordDelays: msg.wordDelays ?? null,
+					});
 					drainQueue();
 				}
 			}
@@ -135,9 +147,7 @@ function ensurePool(): Promise<void> {
 
 	poolReady = (async () => {
 		log.info(`Spawning ${POOL_SIZE} TTS workers...`);
-		const workers = await Promise.all(
-			Array.from({ length: POOL_SIZE }, (_, i) => spawnWorker(i)),
-		);
+		const workers = await Promise.all(Array.from({ length: POOL_SIZE }, (_, i) => spawnWorker(i)));
 		pool = workers;
 		log.info(`TTS worker pool ready (${pool.length} workers)`);
 	})();
@@ -145,14 +155,19 @@ function ensurePool(): Promise<void> {
 	return poolReady;
 }
 
-export async function generateTTS(text: string, words?: string[]): Promise<{ audio: Buffer; durationMs: number; wordDelays: number[] | null }> {
+export async function generateTTS(
+	text: string,
+	words?: string[],
+): Promise<{ audio: Buffer; durationMs: number; wordDelays: number[] | null }> {
 	await ensurePool();
 
 	const id = nextId++;
 	const splitWords = words ?? text.split(/\s+/);
 	return new Promise((resolve, reject) => {
 		const wrappedResolve = (v: TtsResult) => {
-			log.info(`TTS generated: ${text.length} chars → ${v.wav.length} bytes, ${Math.round(v.durationMs)}ms, wordDelays=${v.wordDelays ? "yes" : "no"}`);
+			log.info(
+				`TTS generated: ${text.length} chars → ${v.wav.length} bytes, ${Math.round(v.durationMs)}ms, wordDelays=${v.wordDelays ? "yes" : "no"}`,
+			);
 			resolve({ audio: v.wav, durationMs: v.durationMs, wordDelays: v.wordDelays });
 		};
 		queue.push({ id, text, words: splitWords, resolve: wrappedResolve, reject });

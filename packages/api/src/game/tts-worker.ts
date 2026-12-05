@@ -1,6 +1,6 @@
-import { parentPort, workerData } from "node:worker_threads";
-import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parentPort, workerData } from "node:worker_threads";
 
 const MODEL_DIR: string = workerData.modelDir;
 
@@ -137,14 +137,11 @@ async function init() {
 	const vocab = loadVocab(resolve(MODEL_DIR, "tokens.txt"));
 	const voiceData = loadVoice(resolve(MODEL_DIR, "af_heart.bin"));
 
-	const session = await ort.InferenceSession.create(
-		resolve(MODEL_DIR, "model.onnx"),
-		{
-			executionProviders: ["cpu"],
-			interOpNumThreads: 1,
-			intraOpNumThreads: 1,
-		},
-	);
+	const session = await ort.InferenceSession.create(resolve(MODEL_DIR, "model.onnx"), {
+		executionProviders: ["cpu"],
+		interOpNumThreads: 1,
+		intraOpNumThreads: 1,
+	});
 
 	// Max phoneme tokens per chunk (model max is 512, minus 2 for BOS/EOS padding)
 	const MAX_PHONEME_TOKENS = 510;
@@ -168,11 +165,10 @@ async function init() {
 		const numPhonemeTokens = tokenIds.length - 2;
 		const style = getStyleVector(voiceData, numPhonemeTokens);
 
-		const inputIds = new ort.Tensor(
-			"int64",
-			BigInt64Array.from(tokenIds.map(BigInt)),
-			[1, tokenIds.length],
-		);
+		const inputIds = new ort.Tensor("int64", BigInt64Array.from(tokenIds.map(BigInt)), [
+			1,
+			tokenIds.length,
+		]);
 		const styleTensor = new ort.Tensor("float32", style, [1, STYLE_DIM]);
 		const speedTensor = new ort.Tensor("float32", new Float32Array([1.0]), [1]);
 
@@ -188,7 +184,7 @@ async function init() {
 
 		return {
 			samples: audioOutput.data as Float32Array,
-			predDur: durOutput?.data as Float32Array ?? null,
+			predDur: (durOutput?.data as Float32Array) ?? null,
 		};
 	}
 
@@ -250,7 +246,10 @@ async function init() {
 				for (const i of sentence) {
 					const ph = wordPhonemes[i];
 					const addedTokens = [...ph].length + (chunkPhonemes.length > 0 ? 1 : 0);
-					if (estimateTokens(chunkPhonemes) + addedTokens > MAX_PHONEME_TOKENS && chunkPhonemes.length > 0) {
+					if (
+						estimateTokens(chunkPhonemes) + addedTokens > MAX_PHONEME_TOKENS &&
+						chunkPhonemes.length > 0
+					) {
 						flushChunk();
 					}
 					chunkWordIndices.push(i);

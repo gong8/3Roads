@@ -4,26 +4,30 @@ import "./load-env.js";
 // ChatGPT tokens; SQLite gives its WAL files the DB file's own mode, so deploys must keep the DB
 // file itself at 600 (deploy-3roads does).
 process.umask(0o077);
-import { createServer } from "node:http";
+
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
-import { getRequestListener } from "@hono/node-server";
 import { createLogger, getDb, initDb } from "@3roads/shared";
+import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { attachGameWebSocket } from "./game/index.js";
 import { getAudio } from "./game/tts.js";
 import { foldersRoutes } from "./routes/folders.js";
-import { learnRoutes } from "./routes/learn.js";
 import { generateRoutes } from "./routes/generate.js";
+import { learnRoutes } from "./routes/learn.js";
 import { meRoutes } from "./routes/me.js";
-import { pictureRoundsRoutes } from "./routes/picture-rounds.js";
 import { qbreaderRoutes } from "./routes/qbreader.js";
 import { setsRoutes } from "./routes/sets.js";
+import { ensureBuiltinCategories } from "./services/learn-categories.js";
+import { ensureKinds } from "./services/learn-kinds.js";
 import { requireUser } from "./services/user-auth.js";
 
 const log = createLogger("api");
 
 await initDb();
+await ensureBuiltinCategories();
+await ensureKinds();
 
 // Generation runs in-process, so any set still "generating" at startup was orphaned
 // by a restart (e.g. tsx watch) and will never finish.
@@ -54,7 +58,6 @@ api.route("/sets", setsRoutes);
 api.route("/folders", foldersRoutes);
 api.route("/learn", learnRoutes);
 api.route("/qbreader", qbreaderRoutes);
-api.route("/picture-rounds", pictureRoundsRoutes);
 
 // Serve cached TTS audio
 api.get("/audio/:id", (c) => {
@@ -101,7 +104,11 @@ if (!STATIC_DIR) {
 		// escape STATIC_DIR (e.g. to the repo-root .env) without this containment check
 		const filePath = resolve(STATIC_ROOT, `.${reqPath}`);
 		try {
-			if (filePath.startsWith(STATIC_ROOT + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+			if (
+				filePath.startsWith(STATIC_ROOT + sep) &&
+				existsSync(filePath) &&
+				statSync(filePath).isFile()
+			) {
 				const content = readFileSync(filePath);
 				const mime = MIME[extname(filePath)] || "application/octet-stream";
 				return c.body(content, 200, { "Content-Type": mime });

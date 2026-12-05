@@ -3,7 +3,13 @@ import { generateMore, MAX_STYLE_LENGTH, plainAnswer } from "../services/generat
 import { canUseModel, defaultModelFor, modelUnavailableMessage } from "../services/llm-chat.js";
 import { broadcast, endGame, startTossup } from "./engine.js";
 import { toBonusData, toTossupData } from "./rooms.js";
-import type { CreateRoomMsg, GameRoom, InfiniteSettings, InfiniteState, InfiniteStatusEvt } from "./types.js";
+import type {
+	CreateRoomMsg,
+	GameRoom,
+	InfiniteSettings,
+	InfiniteState,
+	InfiniteStatusEvt,
+} from "./types.js";
 
 // Infinite mode: instead of playing a finished set, the room writes questions on a theme in
 // small batches while the game runs, staying a few questions ahead of play. Everything written
@@ -39,13 +45,26 @@ export async function createInfiniteState(
 		// "generating" while the game runs, so browse shows it filling up
 		data: { name: `${theme} (infinite)`, theme, difficulty, ownerId: userId, status: "generating" },
 	});
-	log.info(`Infinite set ${set.id} created — theme="${theme}" difficulty="${difficulty}" model=${model}`);
-	return { ...settings, setId: set.id, cost: null, generating: false, failures: 0, error: null, stopped: false };
+	log.info(
+		`Infinite set ${set.id} created — theme="${theme}" difficulty="${difficulty}" model=${model}`,
+	);
+	return {
+		...settings,
+		setId: set.id,
+		cost: null,
+		generating: false,
+		failures: 0,
+		error: null,
+		stopped: false,
+	};
 }
 
 /** Tossups written but not yet started. */
 function queuedTossups(room: GameRoom): number {
-	return Math.max(0, room.tossups.length - room.currentQuestionIndex - (room.tossupReading ? 1 : 0));
+	return Math.max(
+		0,
+		room.tossups.length - room.currentQuestionIndex - (room.tossupReading ? 1 : 0),
+	);
 }
 
 export function infiniteStatus(room: GameRoom): InfiniteStatusEvt | null {
@@ -102,7 +121,9 @@ function usedAnswers(room: GameRoom): string[] {
 }
 
 async function writeBatch(room: GameRoom, inf: InfiniteState): Promise<void> {
-	log.info(`Room ${room.code} — writing ${BATCH_SIZE} more questions (${room.tossups.length} written so far)`);
+	log.info(
+		`Room ${room.code} — writing ${BATCH_SIZE} more questions (${room.tossups.length} written so far)`,
+	);
 	let errors: string[];
 	try {
 		errors = await generateMore({
@@ -178,14 +199,18 @@ async function loadNewQuestions(room: GameRoom, inf: InfiniteState): Promise<num
 	]);
 	room.tossups.push(...tossups.map(toTossupData));
 	room.bonuses.push(...bonuses.map(toBonusData));
-	log.info(`Room ${room.code} — ${tossups.length} tossups and ${bonuses.length} bonuses added (${queuedTossups(room)} ready)`);
+	log.info(
+		`Room ${room.code} — ${tossups.length} tossups and ${bonuses.length} bonuses added (${queuedTossups(room)} ready)`,
+	);
 	return tossups.length;
 }
 
 async function saveCost(inf: InfiniteState): Promise<void> {
 	await getDb()
 		.questionSet.update({ where: { id: inf.setId }, data: { cost: inf.cost } })
-		.catch((err) => log.warn(`Saving cost for ${inf.setId} failed: ${err instanceof Error ? err.message : err}`));
+		.catch((err) =>
+			log.warn(`Saving cost for ${inf.setId} failed: ${err instanceof Error ? err.message : err}`),
+		);
 }
 
 /** The game is over: stop writing, and leave the set complete (or gone, if nothing was written). */
@@ -210,9 +235,16 @@ async function settleSet(inf: InfiniteState): Promise<void> {
 			log.info(`Infinite set ${inf.setId} had no questions — deleted`);
 			return;
 		}
-		await db.questionSet.update({ where: { id: inf.setId }, data: { status: "complete", cost: inf.cost } });
-		log.info(`Infinite set ${inf.setId} complete — ${set._count.tossups} tossups, cost=${inf.cost?.toFixed(4) ?? "n/a"}`);
+		await db.questionSet.update({
+			where: { id: inf.setId },
+			data: { status: "complete", cost: inf.cost },
+		});
+		log.info(
+			`Infinite set ${inf.setId} complete — ${set._count.tossups} tossups, cost=${inf.cost?.toFixed(4) ?? "n/a"}`,
+		);
 	} catch (err) {
-		log.warn(`Settling infinite set ${inf.setId} failed: ${err instanceof Error ? err.message : err}`);
+		log.warn(
+			`Settling infinite set ${inf.setId} failed: ${err instanceof Error ? err.message : err}`,
+		);
 	}
 }

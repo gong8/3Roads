@@ -314,7 +314,17 @@ export interface RoomJoinedEvt {
 
 export interface PlayerListEvt {
 	type: "player_list";
-	players: { id: string; name: string; score: number; bonusScore: number; powers: number; tens: number; negs: number; isModerator: boolean; team?: Team }[];
+	players: {
+		id: string;
+		name: string;
+		score: number;
+		bonusScore: number;
+		powers: number;
+		tens: number;
+		negs: number;
+		isModerator: boolean;
+		team?: Team;
+	}[];
 }
 
 export interface PhaseChangeEvt {
@@ -450,7 +460,16 @@ export interface BonusCompleteEvt {
 
 export interface GameOverEvt {
 	type: "game_over";
-	players: { id: string; name: string; score: number; bonusScore: number; powers: number; tens: number; negs: number; team?: Team }[];
+	players: {
+		id: string;
+		name: string;
+		score: number;
+		bonusScore: number;
+		powers: number;
+		tens: number;
+		negs: number;
+		team?: Team;
+	}[];
 }
 
 export interface ErrorEvt {
@@ -518,7 +537,13 @@ export interface GameSyncEvt {
 		subcategory: string;
 		words: string[];
 		isPowerZone: boolean;
-		currentBuzzes: { playerName: string; buzzWordIndex: number; correct: boolean; points: number; answer: string }[];
+		currentBuzzes: {
+			playerName: string;
+			buzzWordIndex: number;
+			correct: boolean;
+			points: number;
+			answer: string;
+		}[];
 		imageUrl?: string;
 	} | null;
 	bonus: {
@@ -529,7 +554,14 @@ export interface GameSyncEvt {
 		subcategory: string;
 		words: string[];
 		currentPart: { partNumber: number; value: number } | null;
-		partResults: { partNumber: number; correct: boolean; answer: string; submittedAnswer: string; points: number; partText: string }[];
+		partResults: {
+			partNumber: number;
+			correct: boolean;
+			answer: string;
+			submittedAnswer: string;
+			points: number;
+			partText: string;
+		}[];
 		totalPoints: number | null;
 		maxBonusPoints: number;
 	} | null;

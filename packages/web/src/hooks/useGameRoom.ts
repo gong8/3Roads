@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { authHeaders } from "../lib/api";
-import { type GameSocket, createGameSocket } from "../lib/ws";
+import { createGameSocket, type GameSocket } from "../lib/ws";
 
 type GamePhase =
 	| "lobby"
@@ -36,7 +36,13 @@ interface TossupState {
 	category: string;
 	subcategory: string;
 	words: string[];
-	currentBuzzes: { playerName: string; buzzWordIndex: number; correct: boolean; points: number; answer: string }[];
+	currentBuzzes: {
+		playerName: string;
+		buzzWordIndex: number;
+		correct: boolean;
+		points: number;
+		answer: string;
+	}[];
 	isPowerZone: boolean;
 	audioUrl?: string;
 	imageUrl?: string;
@@ -52,7 +58,14 @@ interface BonusState {
 	subcategory: string;
 	words: string[];
 	currentPart: { partNumber: number; value: number; audioUrl?: string } | null;
-	partResults: { partNumber: number; correct: boolean; answer: string; submittedAnswer: string; points: number; partText?: string }[];
+	partResults: {
+		partNumber: number;
+		correct: boolean;
+		answer: string;
+		submittedAnswer: string;
+		points: number;
+		partText?: string;
+	}[];
 	totalPoints: number | null;
 	maxPoints: number | null;
 	audioUrl?: string;
@@ -76,11 +89,24 @@ export interface HistoryEntry {
 	// Tossup fields
 	questionText?: string;
 	answer: string;
-	buzzes?: { playerName: string; buzzWordIndex: number; correct: boolean; points: number; answer: string }[];
+	buzzes?: {
+		playerName: string;
+		buzzWordIndex: number;
+		correct: boolean;
+		points: number;
+		answer: string;
+	}[];
 	dead?: boolean;
 	// Bonus fields
 	controllingPlayer?: string;
-	partResults?: { partNumber: number; correct: boolean; answer: string; submittedAnswer: string; points: number; partText?: string }[];
+	partResults?: {
+		partNumber: number;
+		correct: boolean;
+		answer: string;
+		submittedAnswer: string;
+		points: number;
+		partText?: string;
+	}[];
 	totalBonusPoints?: number;
 	maxBonusPoints?: number;
 }
@@ -143,15 +169,49 @@ type Action =
 	| { type: "player_list"; players: PlayerInfo[] }
 	| { type: "phase_change"; phase: GamePhase }
 	| { type: "picture_buzz_window"; timeMs: number }
-	| { type: "tossup_start"; questionNumber: number; totalQuestions: number; category: string; subcategory: string; audioUrl?: string; imageUrl?: string }
+	| {
+			type: "tossup_start";
+			questionNumber: number;
+			totalQuestions: number;
+			category: string;
+			subcategory: string;
+			audioUrl?: string;
+			imageUrl?: string;
+	  }
 	| { type: "word_reveal"; wordIndex: number; word: string; isPowerZone: boolean }
 	| { type: "player_buzzed"; playerId: string; playerName: string }
-	| { type: "answer_result"; playerId: string; playerName: string; answer: string; correctAnswer?: string; correct: boolean; points: number; buzzWordIndex: number; words?: string[] }
+	| {
+			type: "answer_result";
+			playerId: string;
+			playerName: string;
+			answer: string;
+			correctAnswer?: string;
+			correct: boolean;
+			points: number;
+			buzzWordIndex: number;
+			words?: string[];
+	  }
 	| { type: "tossup_dead"; answer: string; words?: string[] }
-	| { type: "bonus_start"; leadin: string; controllingPlayerName: string; controllingTeam?: Team; category: string; subcategory: string; audioUrl?: string }
+	| {
+			type: "bonus_start";
+			leadin: string;
+			controllingPlayerName: string;
+			controllingTeam?: Team;
+			category: string;
+			subcategory: string;
+			audioUrl?: string;
+	  }
 	| { type: "bonus_part"; partNumber: number; totalWords: number; value: number; audioUrl?: string }
 	| { type: "bonus_word_reveal"; word: string }
-	| { type: "bonus_part_result"; partNumber: number; correct: boolean; answer: string; submittedAnswer: string; points: number; partText: string }
+	| {
+			type: "bonus_part_result";
+			partNumber: number;
+			correct: boolean;
+			answer: string;
+			submittedAnswer: string;
+			points: number;
+			partText: string;
+	  }
 	| { type: "bonus_complete"; totalBonusPoints: number; maxBonusPoints: number }
 	| { type: "game_over"; players: PlayerInfo[] }
 	| { type: "error"; message: string }
@@ -163,39 +223,64 @@ type Action =
 	| { type: "tts_progress"; current: number; total: number; etaMs?: number }
 	| { type: "answer_typing"; playerName: string; text: string }
 	| { type: "chat_typing"; playerId: string; playerName: string; text: string }
-	| { type: "answer_prompt"; playerId: string; playerName: string; answer: string; isBonus: boolean }
+	| {
+			type: "answer_prompt";
+			playerId: string;
+			playerName: string;
+			answer: string;
+			isBonus: boolean;
+	  }
 	| ({ type: "chat" } & ChatMessage)
-	| { type: "answer_overridden"; playerId: string; playerName: string; byName: string; points: number }
+	| {
+			type: "answer_overridden";
+			playerId: string;
+			playerName: string;
+			byName: string;
+			points: number;
+	  }
 	| ({ type: "infinite_status" } & InfiniteStatus)
 	| {
-		type: "game_sync";
-		tossup: {
-			questionNumber: number;
-			totalQuestions: number;
-			category: string;
-			subcategory: string;
-			words: string[];
-			isPowerZone: boolean;
-			currentBuzzes: { playerName: string; buzzWordIndex: number; correct: boolean; points: number; answer: string }[];
-			imageUrl?: string;
-		} | null;
-		bonus: {
-			leadin: string;
-			controllingPlayerName: string;
-			controllingTeam?: Team;
-			category: string;
-			subcategory: string;
-			words: string[];
-			currentPart: { partNumber: number; value: number } | null;
-			partResults: { partNumber: number; correct: boolean; answer: string; submittedAnswer: string; points: number; partText: string }[];
-			totalPoints: number | null;
-			maxBonusPoints: number;
-		} | null;
-		buzzedPlayer: { id: string; name: string } | null;
-		awaitAnswer: { playerId: string; playerName: string; timeMs: number } | null;
-		awaitBonusAnswer: { controllingPlayerId: string; timeMs: number } | null;
-		neggedPlayerIds: string[];
-	}
+			type: "game_sync";
+			tossup: {
+				questionNumber: number;
+				totalQuestions: number;
+				category: string;
+				subcategory: string;
+				words: string[];
+				isPowerZone: boolean;
+				currentBuzzes: {
+					playerName: string;
+					buzzWordIndex: number;
+					correct: boolean;
+					points: number;
+					answer: string;
+				}[];
+				imageUrl?: string;
+			} | null;
+			bonus: {
+				leadin: string;
+				controllingPlayerName: string;
+				controllingTeam?: Team;
+				category: string;
+				subcategory: string;
+				words: string[];
+				currentPart: { partNumber: number; value: number } | null;
+				partResults: {
+					partNumber: number;
+					correct: boolean;
+					answer: string;
+					submittedAnswer: string;
+					points: number;
+					partText: string;
+				}[];
+				totalPoints: number | null;
+				maxBonusPoints: number;
+			} | null;
+			buzzedPlayer: { id: string; name: string } | null;
+			awaitAnswer: { playerId: string; playerName: string; timeMs: number } | null;
+			awaitBonusAnswer: { controllingPlayerId: string; timeMs: number } | null;
+			neggedPlayerIds: string[];
+	  }
 	| { type: "clear_error" }
 	| { type: "clear_result" };
 
@@ -234,9 +319,19 @@ function reducer(state: GameState, action: Action): GameState {
 		case "disconnected":
 			return { ...state, connected: false };
 		case "room_created":
-			return { ...state, roomCode: action.roomCode, playerId: action.playerId, packetName: action.packetName };
+			return {
+				...state,
+				roomCode: action.roomCode,
+				playerId: action.playerId,
+				packetName: action.packetName,
+			};
 		case "room_joined":
-			return { ...state, roomCode: action.roomCode, playerId: action.playerId, packetName: action.packetName };
+			return {
+				...state,
+				roomCode: action.roomCode,
+				playerId: action.playerId,
+				packetName: action.packetName,
+			};
 		case "player_list":
 			return { ...state, players: action.players };
 		case "phase_change":
@@ -244,13 +339,34 @@ function reducer(state: GameState, action: Action): GameState {
 				...state,
 				phase: action.phase,
 				// Clear transient state on phase transitions
-				...(action.phase === "reading_tossup" ? { awaitAnswer: null, deadAnswer: null, buzzedPlayer: null, awaitBonusAnswer: null, pictureBuzzWindowEndMs: null } : {}),
-				...(action.phase === "between_questions" ? { awaitAnswer: null, awaitBonusAnswer: null, buzzedPlayer: null, pictureBuzzWindowEndMs: null } : {}),
+				...(action.phase === "reading_tossup"
+					? {
+							awaitAnswer: null,
+							deadAnswer: null,
+							buzzedPlayer: null,
+							awaitBonusAnswer: null,
+							pictureBuzzWindowEndMs: null,
+						}
+					: {}),
+				...(action.phase === "between_questions"
+					? {
+							awaitAnswer: null,
+							awaitBonusAnswer: null,
+							buzzedPlayer: null,
+							pictureBuzzWindowEndMs: null,
+						}
+					: {}),
 			};
 		case "picture_buzz_window":
 			return { ...state, pictureBuzzWindowEndMs: Date.now() + action.timeMs };
 		case "tts_progress":
-			return { ...state, ttsProgress: action.current >= action.total ? null : { current: action.current, total: action.total, etaMs: action.etaMs } };
+			return {
+				...state,
+				ttsProgress:
+					action.current >= action.total
+						? null
+						: { current: action.current, total: action.total, etaMs: action.etaMs },
+			};
 		case "tossup_start":
 			return {
 				...state,
@@ -300,30 +416,40 @@ function reducer(state: GameState, action: Action): GameState {
 			};
 			const currentBuzzes = state.tossup ? [...state.tossup.currentBuzzes, newBuzz] : [];
 			// Add tossup result to history when correct (incorrect buzzes don't end the tossup)
-			const historyAfterResult = action.correct && state.tossup
-				? [...state.history, {
-					type: "tossup" as const,
-					questionNumber: state.tossup.questionNumber,
-					category: state.tossup.category,
-					subcategory: state.tossup.subcategory,
-					questionText: action.words?.join(" ") ?? state.tossup.words.join(" "),
-					answer: action.correctAnswer ?? action.answer,
-					buzzes: currentBuzzes,
-					dead: false,
-				}]
-				: state.history;
+			const historyAfterResult =
+				action.correct && state.tossup
+					? [
+							...state.history,
+							{
+								type: "tossup" as const,
+								questionNumber: state.tossup.questionNumber,
+								category: state.tossup.category,
+								subcategory: state.tossup.subcategory,
+								questionText: action.words?.join(" ") ?? state.tossup.words.join(" "),
+								answer: action.correctAnswer ?? action.answer,
+								buzzes: currentBuzzes,
+								dead: false,
+							},
+						]
+					: state.history;
 			return {
 				...state,
 				neggedPlayerIds,
 				history: historyAfterResult,
 				tossup: state.tossup
 					? {
-						...state.tossup,
-						currentBuzzes,
-						...(action.correct
-							? { finished: { words: action.words ?? state.tossup.words, answer: action.correctAnswer ?? "", dead: false } }
-							: {}),
-					}
+							...state.tossup,
+							currentBuzzes,
+							...(action.correct
+								? {
+										finished: {
+											words: action.words ?? state.tossup.words,
+											answer: action.correctAnswer ?? "",
+											dead: false,
+										},
+									}
+								: {}),
+						}
 					: null,
 				lastResult: {
 					playerId: action.playerId,
@@ -342,19 +468,29 @@ function reducer(state: GameState, action: Action): GameState {
 				...state,
 				deadAnswer: action.answer,
 				tossup: state.tossup
-					? { ...state.tossup, finished: { words: action.words ?? state.tossup.words, answer: action.answer, dead: true } }
+					? {
+							...state.tossup,
+							finished: {
+								words: action.words ?? state.tossup.words,
+								answer: action.answer,
+								dead: true,
+							},
+						}
 					: null,
 				history: state.tossup
-					? [...state.history, {
-						type: "tossup" as const,
-						questionNumber: state.tossup.questionNumber,
-						category: state.tossup.category,
-						subcategory: state.tossup.subcategory,
-						questionText: action.words?.join(" ") ?? state.tossup.words.join(" "),
-						answer: action.answer,
-						buzzes: state.tossup.currentBuzzes,
-						dead: true,
-					}]
+					? [
+							...state.history,
+							{
+								type: "tossup" as const,
+								questionNumber: state.tossup.questionNumber,
+								category: state.tossup.category,
+								subcategory: state.tossup.subcategory,
+								questionText: action.words?.join(" ") ?? state.tossup.words.join(" "),
+								answer: action.answer,
+								buzzes: state.tossup.currentBuzzes,
+								dead: true,
+							},
+						]
 					: state.history,
 			};
 		case "bonus_start":
@@ -381,7 +517,11 @@ function reducer(state: GameState, action: Action): GameState {
 				bonus: {
 					...state.bonus,
 					words: [],
-					currentPart: { partNumber: action.partNumber, value: action.value, audioUrl: action.audioUrl },
+					currentPart: {
+						partNumber: action.partNumber,
+						value: action.value,
+						audioUrl: action.audioUrl,
+					},
 				},
 			};
 		case "bonus_word_reveal":
@@ -420,60 +560,115 @@ function reducer(state: GameState, action: Action): GameState {
 			if (!state.bonus) return state;
 			return {
 				...state,
-				bonus: { ...state.bonus, totalPoints: action.totalBonusPoints, maxPoints: action.maxBonusPoints },
-				history: [...state.history, {
-					type: "bonus" as const,
-					questionNumber: state.tossup?.questionNumber ?? 0,
-					category: state.bonus.category,
-					subcategory: state.bonus.subcategory,
-					answer: "",
-					controllingPlayer: state.bonus.controllingPlayerName,
-					partResults: state.bonus.partResults,
-					totalBonusPoints: action.totalBonusPoints,
-					maxBonusPoints: action.maxBonusPoints,
-				}],
+				bonus: {
+					...state.bonus,
+					totalPoints: action.totalBonusPoints,
+					maxPoints: action.maxBonusPoints,
+				},
+				history: [
+					...state.history,
+					{
+						type: "bonus" as const,
+						questionNumber: state.tossup?.questionNumber ?? 0,
+						category: state.bonus.category,
+						subcategory: state.bonus.subcategory,
+						answer: "",
+						controllingPlayer: state.bonus.controllingPlayerName,
+						partResults: state.bonus.partResults,
+						totalBonusPoints: action.totalBonusPoints,
+						maxBonusPoints: action.maxBonusPoints,
+					},
+				],
 			};
 		case "game_over":
 			return { ...state, gameOverPlayers: action.players };
 		case "error":
 			return { ...state, error: action.message };
 		case "await_answer":
-			return { ...state, awaitAnswer: { playerId: action.playerId, playerName: action.playerName, timeMs: action.timeMs } };
+			return {
+				...state,
+				awaitAnswer: {
+					playerId: action.playerId,
+					playerName: action.playerName,
+					timeMs: action.timeMs,
+				},
+			};
 		case "await_bonus_answer":
-			return { ...state, awaitBonusAnswer: { controllingPlayerId: action.controllingPlayerId, timeMs: action.timeMs } };
+			return {
+				...state,
+				awaitBonusAnswer: {
+					controllingPlayerId: action.controllingPlayerId,
+					timeMs: action.timeMs,
+				},
+			};
 		case "player_kicked":
 			return state.playerId === action.playerId ? { ...state, kicked: true } : state;
 		case "player_disconnected":
 		case "player_reconnected":
 			return state; // player_list update handles this
 		case "answer_prompt":
-			return { ...state, prompt: { playerId: action.playerId, playerName: action.playerName, answer: action.answer, isBonus: action.isBonus }, answerTyping: null };
+			return {
+				...state,
+				prompt: {
+					playerId: action.playerId,
+					playerName: action.playerName,
+					answer: action.answer,
+					isBonus: action.isBonus,
+				},
+				answerTyping: null,
+			};
 		case "chat_typing": {
 			const { [action.playerId]: _, ...others } = state.chatTyping;
 			return {
 				...state,
-				chatTyping: action.text ? { ...others, [action.playerId]: { playerName: action.playerName, text: action.text } } : others,
+				chatTyping: action.text
+					? { ...others, [action.playerId]: { playerName: action.playerName, text: action.text } }
+					: others,
 			};
 		}
 		case "chat": {
 			// A sent message replaces its live preview
 			const { [action.playerId]: _, ...chatTyping } = state.chatTyping;
 			// Keep the log bounded for long games
-			return { ...state, chatTyping, chat: [...state.chat, { playerId: action.playerId, playerName: action.playerName, text: action.text, sentAt: action.sentAt }].slice(-100) };
+			return {
+				...state,
+				chatTyping,
+				chat: [
+					...state.chat,
+					{
+						playerId: action.playerId,
+						playerName: action.playerName,
+						text: action.text,
+						sentAt: action.sentAt,
+					},
+				].slice(-100),
+			};
 		}
 		case "answer_typing":
 			return { ...state, answerTyping: { playerName: action.playerName, text: action.text } };
 		case "answer_overridden": {
-			const markCorrect = <T extends { playerName: string; correct: boolean; points: number }>(b: T): T =>
-				b.playerName === action.playerName && !b.correct ? { ...b, correct: true, points: action.points } : b;
+			const markCorrect = <T extends { playerName: string; correct: boolean; points: number }>(
+				b: T,
+			): T =>
+				b.playerName === action.playerName && !b.correct
+					? { ...b, correct: true, points: action.points }
+					: b;
 			// The latest tossup's history entry shows the corrected buzz too
 			const lastTossup = state.history.map((h) => h.type).lastIndexOf("tossup");
 			return {
 				...state,
-				lastResult: state.lastResult?.playerId === action.playerId
-					? { ...state.lastResult, correct: true, points: action.points, overriddenBy: action.byName }
-					: state.lastResult,
-				history: state.history.map((h, i) => (i === lastTossup ? { ...h, buzzes: h.buzzes?.map(markCorrect) } : h)),
+				lastResult:
+					state.lastResult?.playerId === action.playerId
+						? {
+								...state.lastResult,
+								correct: true,
+								points: action.points,
+								overriddenBy: action.byName,
+							}
+						: state.lastResult,
+				history: state.history.map((h, i) =>
+					i === lastTossup ? { ...h, buzzes: h.buzzes?.map(markCorrect) } : h,
+				),
 			};
 		}
 		case "infinite_status": {
@@ -483,27 +678,31 @@ function reducer(state: GameState, action: Action): GameState {
 		case "game_sync":
 			return {
 				...state,
-				tossup: action.tossup ? {
-					questionNumber: action.tossup.questionNumber,
-					totalQuestions: action.tossup.totalQuestions,
-					category: action.tossup.category,
-					subcategory: action.tossup.subcategory,
-					words: action.tossup.words,
-					currentBuzzes: action.tossup.currentBuzzes,
-					isPowerZone: action.tossup.isPowerZone,
-				} : state.tossup,
-				bonus: action.bonus ? {
-					leadin: action.bonus.leadin,
-					controllingPlayerName: action.bonus.controllingPlayerName,
-					controllingTeam: action.bonus.controllingTeam,
-					category: action.bonus.category,
-					subcategory: action.bonus.subcategory,
-					words: action.bonus.words,
-					currentPart: action.bonus.currentPart,
-					partResults: action.bonus.partResults,
-					totalPoints: action.bonus.totalPoints,
-					maxPoints: action.bonus.maxBonusPoints,
-				} : state.bonus,
+				tossup: action.tossup
+					? {
+							questionNumber: action.tossup.questionNumber,
+							totalQuestions: action.tossup.totalQuestions,
+							category: action.tossup.category,
+							subcategory: action.tossup.subcategory,
+							words: action.tossup.words,
+							currentBuzzes: action.tossup.currentBuzzes,
+							isPowerZone: action.tossup.isPowerZone,
+						}
+					: state.tossup,
+				bonus: action.bonus
+					? {
+							leadin: action.bonus.leadin,
+							controllingPlayerName: action.bonus.controllingPlayerName,
+							controllingTeam: action.bonus.controllingTeam,
+							category: action.bonus.category,
+							subcategory: action.bonus.subcategory,
+							words: action.bonus.words,
+							currentPart: action.bonus.currentPart,
+							partResults: action.bonus.partResults,
+							totalPoints: action.bonus.totalPoints,
+							maxPoints: action.bonus.maxBonusPoints,
+						}
+					: state.bonus,
 				buzzedPlayer: action.buzzedPlayer,
 				awaitAnswer: action.awaitAnswer,
 				awaitBonusAnswer: action.awaitBonusAnswer,
@@ -551,7 +750,20 @@ export function useGameRoom() {
 	}, []);
 
 	const createRoom = useCallback(
-		async (questionSetId: string | undefined, playerName: string, mode: "ffa" | "teams", options?: { ttsEnabled?: boolean, includeBonuses?: boolean, leniency?: number, aiJudge?: boolean, msPerWord?: number, externalPacket?: unknown, infinite?: { theme: string; difficulty: string; style?: string; model?: string } }) => {
+		async (
+			questionSetId: string | undefined,
+			playerName: string,
+			mode: "ffa" | "teams",
+			options?: {
+				ttsEnabled?: boolean;
+				includeBonuses?: boolean;
+				leniency?: number;
+				aiJudge?: boolean;
+				msPerWord?: number;
+				externalPacket?: unknown;
+				infinite?: { theme: string; difficulty: string; style?: string; model?: string };
+			},
+		) => {
 			// The socket authenticates with Clerk's short-lived __session cookie; refresh it first
 			// in case this tab sat in the background.
 			await authHeaders();
@@ -561,7 +773,19 @@ export function useGameRoom() {
 			} catch {
 				return; // disconnect handler already dispatched
 			}
-			send({ type: "create_room", questionSetId, playerName, mode, ttsEnabled: options?.ttsEnabled, includeBonuses: options?.includeBonuses, strictness: options?.leniency, aiJudge: options?.aiJudge, msPerWord: options?.msPerWord, externalPacket: options?.externalPacket, infinite: options?.infinite });
+			send({
+				type: "create_room",
+				questionSetId,
+				playerName,
+				mode,
+				ttsEnabled: options?.ttsEnabled,
+				includeBonuses: options?.includeBonuses,
+				strictness: options?.leniency,
+				aiJudge: options?.aiJudge,
+				msPerWord: options?.msPerWord,
+				externalPacket: options?.externalPacket,
+				infinite: options?.infinite,
+			});
 		},
 		[connect, send],
 	);
@@ -585,16 +809,35 @@ export function useGameRoom() {
 	const pause = useCallback(() => send({ type: "pause" }), [send]);
 	const resume = useCallback(() => send({ type: "resume" }), [send]);
 	const buzz = useCallback(() => send({ type: "buzz" }), [send]);
-	const submitAnswer = useCallback((answer: string) => send({ type: "submit_answer", answer }), [send]);
-	const submitBonusAnswer = useCallback((answer: string) => send({ type: "submit_bonus_answer", answer }), [send]);
+	const submitAnswer = useCallback(
+		(answer: string) => send({ type: "submit_answer", answer }),
+		[send],
+	);
+	const submitBonusAnswer = useCallback(
+		(answer: string) => send({ type: "submit_bonus_answer", answer }),
+		[send],
+	);
 	const startGame = useCallback(() => send({ type: "start_game" }), [send]);
 	const nextQuestion = useCallback(() => send({ type: "next_question" }), [send]);
 	const skip = useCallback(() => send({ type: "skip" }), [send]);
-	const overrideAnswer = useCallback((playerId: string) => send({ type: "override_answer", playerId }), [send]);
+	const overrideAnswer = useCallback(
+		(playerId: string) => send({ type: "override_answer", playerId }),
+		[send],
+	);
 	const endGame = useCallback(() => send({ type: "end_game" }), [send]);
-	const kickPlayer = useCallback((playerId: string) => send({ type: "kick_player", playerId }), [send]);
-	const setTeam = useCallback((playerId: string, team: "a" | "b") => send({ type: "set_team", playerId, team }), [send]);
-	const updateSettings = useCallback((settings: { strictness?: number; msPerWord?: number; aiJudge?: boolean }) => send({ type: "update_settings", ...settings }), [send]);
+	const kickPlayer = useCallback(
+		(playerId: string) => send({ type: "kick_player", playerId }),
+		[send],
+	);
+	const setTeam = useCallback(
+		(playerId: string, team: "a" | "b") => send({ type: "set_team", playerId, team }),
+		[send],
+	);
+	const updateSettings = useCallback(
+		(settings: { strictness?: number; msPerWord?: number; aiJudge?: boolean }) =>
+			send({ type: "update_settings", ...settings }),
+		[send],
+	);
 	const sendAudioReady = useCallback(() => send({ type: "audio_ready" }), [send]);
 	const cancelTts = useCallback(() => send({ type: "cancel_tts" }), [send]);
 	const sendTyping = useCallback((text: string) => send({ type: "answer_typing", text }), [send]);

@@ -11,7 +11,9 @@ export function BuzzButton({ onBuzz, disabled }: Props) {
 			disabled={disabled}
 			className={
 				"w-full py-3 border border-black text-sm font-mono " +
-				(disabled ? "text-gray-400 cursor-not-allowed" : "hover:bg-black hover:text-white cursor-pointer")
+				(disabled
+					? "text-gray-400 cursor-not-allowed"
+					: "hover:bg-black hover:text-white cursor-pointer")
 			}
 		>
 			BUZZ [space]

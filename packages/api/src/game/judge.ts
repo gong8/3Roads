@@ -1,7 +1,4 @@
-
 import { createLogger } from "@3roads/shared";
-import type { GameSettings } from "./types.js";
-import { tidyAnswerBraces } from "../services/question-store.js";
 import {
 	DEFAULT_MODEL,
 	DEFAULT_OPENROUTER_MODEL,
@@ -9,6 +6,8 @@ import {
 	isOpenRouterModel,
 	runLlmChatSimple,
 } from "../services/llm-chat.js";
+import { tidyAnswerBraces } from "../services/question-store.js";
+import type { GameSettings } from "./types.js";
 
 const log = createLogger("api:game:judge");
 
@@ -40,10 +39,10 @@ function bracketGroups(text: string): string[] {
 	return groups;
 }
 
-/** "X or \"Y\"" → ["X", "Y"] */
+/** "X or \"Y\"" → ["X", "Y"]; "{X}, {Y}" → ["{X}", "{Y}"] (a comma before a braced form separates alternatives) */
 function splitAlternatives(list: string): string[] {
 	return list
-		.split(/\s+or\s+/i)
+		.split(/\s*,?\s+or\s+|\s*,\s*(?=["'“‘]*\{)/i)
 		.map((alt) => alt.replace(/^["'“‘]+|["'”’]+$/g, "").trim())
 		.filter(Boolean);
 }
@@ -62,7 +61,9 @@ function parseAnswerLine(canonical: string): AnswerLine {
 
 	for (const group of bracketGroups(canonical)) {
 		for (const clause of group.split(/\s*;\s*/)) {
-			const m = clause.match(/^(accept|or|prompt(?: on)?|do not accept|don't accept|reject)\b:?\s*(.*)$/i);
+			const m = clause.match(
+				/^(accept|or|prompt(?: on)?|do not accept|don't accept|reject)\b:?\s*(.*)$/i,
+			);
 			if (!m) continue;
 			const keyword = m[1].toLowerCase();
 			if (keyword.startsWith("prompt")) {
@@ -95,10 +96,35 @@ function romanToArabic(word: string): string {
 }
 
 const NUMBER_WORDS: Record<string, string> = {
-	zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
-	eleven: "11", twelve: "12", thirteen: "13", fourteen: "14", fifteen: "15", sixteen: "16", seventeen: "17",
-	eighteen: "18", nineteen: "19", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70",
-	eighty: "80", ninety: "90", hundred: "100",
+	zero: "0",
+	one: "1",
+	two: "2",
+	three: "3",
+	four: "4",
+	five: "5",
+	six: "6",
+	seven: "7",
+	eight: "8",
+	nine: "9",
+	ten: "10",
+	eleven: "11",
+	twelve: "12",
+	thirteen: "13",
+	fourteen: "14",
+	fifteen: "15",
+	sixteen: "16",
+	seventeen: "17",
+	eighteen: "18",
+	nineteen: "19",
+	twenty: "20",
+	thirty: "30",
+	forty: "40",
+	fifty: "50",
+	sixty: "60",
+	seventy: "70",
+	eighty: "80",
+	ninety: "90",
+	hundred: "100",
 };
 
 /**
@@ -120,7 +146,9 @@ function normalize(answer: string): string {
 		.trim()
 		.split(/\s+/);
 	return words
-		.filter((word, i) => !(word === "the" || word === "an" || (word === "a" && i < words.length - 1)))
+		.filter(
+			(word, i) => !(word === "the" || word === "an" || (word === "a" && i < words.length - 1)),
+		)
 		.map((word) => NUMBER_WORDS[word] ?? romanToArabic(word).replace(/([^s])s$/, "$1"))
 		.join(" ");
 }
@@ -133,7 +161,8 @@ function editDistance(a: string, b: string): number {
 		for (let j = 1; j <= b.length; j++) {
 			const cost = a[i - 1] === b[j - 1] ? 0 : 1;
 			d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-			if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+			if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+				d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
 		}
 	}
 	return d[a.length][b.length];
@@ -181,7 +210,13 @@ function strictMatch(submitted: string, form: string): boolean {
 
 	// Order-agnostic match for conjunctive answers ("spain and france" == "france and spain")
 	if (CONJUNCTION_SPLIT.test(normalizedForm) || CONJUNCTION_SPLIT.test(submitted)) {
-		const sortParts = (s: string) => s.split(CONJUNCTION_SPLIT).map((p) => p.trim()).filter(Boolean).sort().join(" ");
+		const sortParts = (s: string) =>
+			s
+				.split(CONJUNCTION_SPLIT)
+				.map((p) => p.trim())
+				.filter(Boolean)
+				.sort()
+				.join(" ");
 		if (sortParts(submitted) === sortParts(normalizedForm)) return true;
 	}
 
@@ -195,23 +230,37 @@ function strictMatch(submitted: string, form: string): boolean {
  * Normalized (singular) forms.
  */
 const GENERIC_HEADS = new Set(
-	("war battle treaty empire kingdom dynasty republic revolution rebellion revolt river lake sea ocean mountain mount island " +
+	(
+		"war battle treaty empire kingdom dynasty republic revolution rebellion revolt river lake sea ocean mountain mount island " +
 		"bay gulf strait desert canal city state province county act law theorem effect principle equation constant acid " +
 		"party church company university line bridge street palace cathedral castle crisis affair incident massacre movement " +
 		"period era age conference council accord agreement doctrine plan system festival award prize cup opera symphony " +
-		"sonata concerto galaxy nebula comet planet moon syndrome disease reaction cycle method language people tribe").split(" "),
+		"sonata concerto galaxy nebula comet planet moon syndrome disease reaction cycle method language people tribe"
+	).split(" "),
 );
 /** Titles and linking words a player may wrap around an answer ("king henry 8", "battle of hastings") */
-const TITLES = new Set("king queen president emperor empress saint st sir lord lady pope prince princess general dr mr m of".split(" "));
+const TITLES = new Set(
+	"king queen president emperor empress saint st sir lord lady pope prince princess general dr mr m of".split(
+		" ",
+	),
+);
 const ACRONYM_SKIP = new Set(["of", "and", "for", "in", "on", "de"]);
 
-/** "ussr" for "Union of Soviet Socialist Republics", "uk" for "United Kingdom" */
+/**
+ * "ussr" for "Union of Soviet Socialist Republics", "uk" for "United Kingdom", "ww1" for
+ * "World War I". Numbers count whole, so "ww1" (or "wwi") is "World War 1".
+ */
 function acronymMatch(submitted: string, normalizedForm: string): boolean {
 	if (submitted.includes(" ") || submitted.length < 2) return false;
 	const words = normalizedForm.split(" ");
 	if (words.length < 2) return false;
-	const initials = (ws: string[]) => ws.map((w) => w[0]).join("");
-	return submitted === initials(words) || submitted === initials(words.filter((w) => !ACRONYM_SKIP.has(w)));
+	const initials = (ws: string[]) => ws.map((w) => (/^\d+$/.test(w) ? w : w[0])).join("");
+	// A trailing Roman numeral, "wwii", reads as its number, "ww2"
+	const numeral = submitted.match(/^([a-z]+?)([ivx]+)$/);
+	const forms = numeral ? [submitted, numeral[1] + romanToArabic(numeral[2])] : [submitted];
+	return forms.some(
+		(s) => s === initials(words) || s === initials(words.filter((w) => !ACRONYM_SKIP.has(w))),
+	);
 }
 
 /** "john kennedy" for "John Fitzgerald Kennedy": first and last words match, the rest are an ordered subset. */
@@ -236,7 +285,8 @@ function descriptorMatch(submitted: string, normalizedForm: string): boolean {
 	for (let i = 0; i + n <= a.length; i++) {
 		if (!stemMatch(a.slice(i, i + n).join(" "), normalizedForm)) continue;
 		const extras = [...a.slice(0, i), ...a.slice(i + n)];
-		if (extras.length > 0 && extras.every((w) => GENERIC_HEADS.has(w) || TITLES.has(w))) return true;
+		if (extras.length > 0 && extras.every((w) => GENERIC_HEADS.has(w) || TITLES.has(w)))
+			return true;
 	}
 	return false;
 }
@@ -253,15 +303,26 @@ function heuristicMatch(submitted: string, form: string): boolean {
 	if (required.length > 0) {
 		const requiredWords = normalize(required.join(" "));
 		if (stemMatch(submitted, requiredWords) || stemMatch(submitted, normalizedForm)) return true;
-		// Any run of the answer's words that ends with the braced part: "van gogh" for "Vincent van {Gogh}"
+		// An acronym of the braced part: "ww1" for "{World War I}"
+		if (acronymMatch(submitted, requiredWords)) return true;
+		// Any run of the answer's words that contains the braced part: "van gogh" for
+		// "Vincent van {Gogh}", "bruegel the elder" for "Pieter {Bruegel} the Elder"
 		const formWords = normalizedForm.split(" ");
 		const n = submitted.split(" ").length;
-		const end = formWords.lastIndexOf(requiredWords.split(" ").at(-1) ?? "");
-		return end + 1 - n >= 0 && n > 1 && stemMatch(submitted, formWords.slice(end + 1 - n, end + 1).join(" ")) && formWords.slice(end + 1 - n, end + 1).join(" ").includes(requiredWords);
+		if (n < 2) return false;
+		for (let i = 0; i + n <= formWords.length; i++) {
+			const run = formWords.slice(i, i + n).join(" ");
+			if (` ${run} `.includes(` ${requiredWords} `) && stemMatch(submitted, run)) return true;
+		}
+		return false;
 	}
 
 	if (stemMatch(submitted, normalizedForm)) return true;
-	if (acronymMatch(submitted, normalizedForm) || middleOmittedMatch(submitted, normalizedForm) || descriptorMatch(submitted, normalizedForm)) {
+	if (
+		acronymMatch(submitted, normalizedForm) ||
+		middleOmittedMatch(submitted, normalizedForm) ||
+		descriptorMatch(submitted, normalizedForm)
+	) {
 		return true;
 	}
 
@@ -269,7 +330,8 @@ function heuristicMatch(submitted: string, form: string): boolean {
 	// unless that word only says what kind of thing the answer is ("empire" for "Holy Roman Empire")
 	const formWords = normalizedForm.split(" ");
 	const lastWord = formWords[formWords.length - 1];
-	if (formWords.length > 1 && !GENERIC_HEADS.has(lastWord) && stemMatch(submitted, lastWord)) return true;
+	if (formWords.length > 1 && !GENERIC_HEADS.has(lastWord) && stemMatch(submitted, lastWord))
+		return true;
 
 	// Comma qualifier: "Ely, Cambridgeshire" accepts "ely". Skipped for conjunctive answers,
 	// where the comma separates required parts rather than an optional qualifier.
@@ -307,7 +369,9 @@ function fallbackVerdict(submitted: string, line: AnswerLine): Verdict {
 		// Only the required part counts when there is one: "cambridgeshire" is no step towards "{Ely}, Cambridgeshire"
 		const required = [...form.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).join(" ");
 		const formWords = normalize(required || form).split(" ");
-		return formWords.length > words.length && words.every((w) => formWords.some((f) => stemMatch(w, f)));
+		return (
+			formWords.length > words.length && words.every((w) => formWords.some((f) => stemMatch(w, f)))
+		);
 	});
 	return partial ? "prompt" : "incorrect";
 }
@@ -339,7 +403,9 @@ export async function judgeAnswer(
 	const line = parseAnswerLine(canonicalAnswer);
 	const localVerdict = localJudge(submittedAnswer, line);
 	if (localVerdict !== "unsure") {
-		log.info(`judge [local] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" verdict=${localVerdict}`);
+		log.info(
+			`judge [local] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" verdict=${localVerdict}`,
+		);
 		return { verdict: localVerdict };
 	}
 
@@ -347,8 +413,12 @@ export async function judgeAnswer(
 	const model = settings.aiJudge ? await defaultModelFor(userId, CHATGPT_JUDGE_MODEL) : null;
 	if (!model) {
 		const verdict = fallbackVerdict(submittedAnswer, line);
-		const reason = settings.aiJudge ? "no ChatGPT plan or OpenRouter key to judge with" : "AI judge off";
-		log.info(`judge [local] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" unsure, ${reason}, verdict=${verdict}`);
+		const reason = settings.aiJudge
+			? "no ChatGPT plan or OpenRouter key to judge with"
+			: "AI judge off";
+		log.info(
+			`judge [local] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" unsure, ${reason}, verdict=${verdict}`,
+		);
 		return { verdict };
 	}
 	const judgeModel = isOpenRouterModel(model) ? OPENROUTER_JUDGE_MODEL : model;
@@ -356,20 +426,25 @@ export async function judgeAnswer(
 
 	const canonicalForLlm = canonicalAnswer.replace(/\s*\[[^\]]*\]/g, "").trim();
 	const alternates = line.accept.filter((form) => form !== canonicalForLlm);
-	log.info(`judge [llm] — local unsure, falling back to LLM for submitted="${submittedAnswer}" canonical="${canonicalForLlm}"`);
+	log.info(
+		`judge [llm] — local unsure, falling back to LLM for submitted="${submittedAnswer}" canonical="${canonicalForLlm}"`,
+	);
 
-	const systemPrompt = "You are a quiz bowl answer judge. Respond with ONLY \"correct\", \"incorrect\", or \"prompt\".";
+	const systemPrompt =
+		'You are a quiz bowl answer judge. Respond with ONLY "correct", "incorrect", or "prompt".';
 	const userPrompt = [
 		`The canonical answer is: ${canonicalForLlm}`,
 		...(alternates.length > 0 ? [`Also acceptable: ${alternates.join("; ")}`] : []),
 		...(line.prompt.length > 0 ? [`Prompt on: ${line.prompt.join("; ")}`] : []),
 		...(line.reject.length > 0 ? [`Do not accept: ${line.reject.join("; ")}`] : []),
 		...(canonicalForLlm.includes("{")
-			? ["Text in {braces} is the part the player must give; everything outside the braces is optional. The braces mark the minimum, not an exact string: still accept equivalent forms of the braced text, and treat a qualifier inside the braces like \"of England\" as optional if it was clearly braced by mistake."]
+			? [
+					'Text in {braces} is the part the player must give; everything outside the braces is optional. The braces mark the minimum, not an exact string: still accept equivalent forms of the braced text, and treat a qualifier inside the braces like "of England" as optional if it was clearly braced by mistake.',
+				]
 			: []),
 		`The player submitted: ${submittedAnswer}`,
 		`The question was: ${questionText.slice(0, 500)}`,
-		`Leniency: ${settings.strictness}/10. At 1, require an exact match. At 10, accept any answer that demonstrates knowledge of the correct answer. At the default of 7, accept reasonable variations like missing articles, minor misspellings, partial but clearly correct answers, adjective/demonym forms (e.g. "Italian" for "Italy", "Incan" for "Inca"), surnames alone for person answers (e.g. "Atkinson" is correct for "Rowan Atkinson"), and the commonly used short form of a compound name (e.g. "CRISPR" for "CRISPR-Cas9", "Hubble" for "Hubble Space Telescope"). Qualifiers in the canonical answer are optional: a place given with its region or country (e.g. "Ely" is correct for "Ely, Cambridgeshire"), or a title or disambiguation after a comma. Arabic and Roman numerals are equivalent (e.g. \"James 1\" is correct for \"James I\"), and singular/plural differences are fine (e.g. \"War of the Roses\" is correct for \"Wars of the Roses\").`,
+		`Leniency: ${settings.strictness}/10. At 1, require an exact match. At 10, accept any answer that demonstrates knowledge of the correct answer. At the default of 7, accept reasonable variations like missing articles, minor misspellings, partial but clearly correct answers, adjective/demonym forms (e.g. "Italian" for "Italy", "Incan" for "Inca"), surnames alone for person answers (e.g. "Atkinson" is correct for "Rowan Atkinson"), and the commonly used short form of a compound name (e.g. "CRISPR" for "CRISPR-Cas9", "Hubble" for "Hubble Space Telescope"). Qualifiers in the canonical answer are optional: a place given with its region or country (e.g. "Ely" is correct for "Ely, Cambridgeshire"), or a title or disambiguation after a comma. Arabic and Roman numerals are equivalent (e.g. "James 1" is correct for "James I"), and singular/plural differences are fine (e.g. "War of the Roses" is correct for "Wars of the Roses").`,
 		`Respond "prompt" when the submission matches a "Prompt on" form, or is on the right track but not specific enough to be judged (e.g. "war" for "Crimean War"). The player will then get another chance to answer.`,
 	].join("\n");
 
@@ -389,10 +464,14 @@ export async function judgeAnswer(
 			: /\bcorrect\b/.test(text) && !/\b(incorrect|not correct)\b/.test(text)
 				? "correct"
 				: "incorrect";
-		log.info(`judge [llm ${judgeModel}] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" verdict=${verdict}`);
+		log.info(
+			`judge [llm ${judgeModel}] — submitted="${submittedAnswer}" canonical="${canonicalAnswer}" verdict=${verdict}`,
+		);
 		return { verdict };
 	} catch (err) {
-		log.error(`judge [llm] — error: ${err instanceof Error ? err.message : err}, treating as incorrect`);
+		log.error(
+			`judge [llm] — error: ${err instanceof Error ? err.message : err}, treating as incorrect`,
+		);
 		return { verdict: "incorrect" };
 	}
 }
