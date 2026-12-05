@@ -39,6 +39,14 @@ const KINDS: Tree = {
 		film: {},
 		"scientific work": {},
 	},
+	object: {
+		currency: {},
+		"award or medal": {},
+		"musical instrument": {},
+		vehicle: {},
+		weapon: {},
+		artefact: {},
+	},
 	"text excerpt": { quote: {}, "opening line": {} },
 	event: {
 		war: {},

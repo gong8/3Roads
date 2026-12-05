@@ -101,6 +101,10 @@ export function useCreateLearnPack() {
 			answerKind?: string;
 			answerCount?: number;
 			cardsPerAnswer?: number;
+			/** Important answers get more cards, up to cardsPerAnswer */
+			varyCards?: boolean;
+			/** With varyCards: about how many cards in all */
+			totalCards?: number;
 			/** Map and picture packs: how many cards */
 			count?: number;
 			categoryId: string;

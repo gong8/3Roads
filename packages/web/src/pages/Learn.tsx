@@ -77,6 +77,10 @@ function NewPackForm() {
 	const [answerCountStr, setAnswerCountStr] = useState("20");
 	const [cardsPerAnswerStr, setCardsPerAnswerStr] = useState("15");
 	const [allowRepeats, setAllowRepeats] = useState(false);
+	/** Important answers get more cards, minor ones fewer; "cards each" becomes the most any gets */
+	const [varyCards, setVaryCards] = useState(true);
+	const [totalCardsStr, setTotalCardsStr] = useState("150");
+	const totalCards = clamp(totalCardsStr, MAX_ANSWERS * MAX_CARDS_PER_ANSWER);
 	const answerCount = clamp(answerCountStr, MAX_ANSWERS);
 	const cardsPerAnswer = clamp(cardsPerAnswerStr, MAX_CARDS_PER_ANSWER);
 	const modelChoice = useModelChoice();
@@ -118,6 +122,8 @@ function NewPackForm() {
 					answerKindId,
 					answerCount,
 					cardsPerAnswer,
+					varyCards: varyCards || undefined,
+					totalCards: varyCards ? totalCards : undefined,
 					model: modelChoice.model,
 					categoryId,
 					allowRepeats: allowRepeats || undefined,
@@ -217,37 +223,69 @@ function NewPackForm() {
 							/>
 						</div>
 					</div>
-					<div className="mb-3 flex flex-wrap gap-3 items-end">
-						<div>
+					{varyCards && (
+						<div className="mb-3">
 							<label className="block mb-1">
-								answers <span className="text-gray-400">(1–{MAX_ANSWERS})</span>
+								cards{" "}
+								<span className="text-gray-400">(about; split between answers by importance)</span>
 							</label>
 							<input
 								type="number"
-								value={answerCountStr}
+								value={totalCardsStr}
 								min={1}
-								max={MAX_ANSWERS}
-								onChange={(e) => setAnswerCountStr(e.target.value)}
-								onBlur={() => setAnswerCountStr(String(answerCount))}
-								className={`${input} w-20`}
+								max={MAX_ANSWERS * MAX_CARDS_PER_ANSWER}
+								onChange={(e) => setTotalCardsStr(e.target.value)}
+								onBlur={() => setTotalCardsStr(String(totalCards))}
+								className={`${input} w-24`}
 							/>
 						</div>
-						<span className="pb-1">×</span>
-						<div>
-							<label className="block mb-1">
-								cards each <span className="text-gray-400">(up to {MAX_CARDS_PER_ANSWER})</span>
-							</label>
+					)}
+					{!varyCards && (
+						<div className="mb-3 flex flex-wrap gap-3 items-end">
+							<div>
+								<label className="block mb-1">
+									answers <span className="text-gray-400">(1–{MAX_ANSWERS})</span>
+								</label>
+								<input
+									type="number"
+									value={answerCountStr}
+									min={1}
+									max={MAX_ANSWERS}
+									onChange={(e) => setAnswerCountStr(e.target.value)}
+									onBlur={() => setAnswerCountStr(String(answerCount))}
+									className={`${input} w-20`}
+								/>
+							</div>
+							<span className="pb-1">×</span>
+							<div>
+								<label className="block mb-1">
+									cards each <span className="text-gray-400">(up to {MAX_CARDS_PER_ANSWER})</span>
+								</label>
+								<input
+									type="number"
+									value={cardsPerAnswerStr}
+									min={1}
+									max={MAX_CARDS_PER_ANSWER}
+									onChange={(e) => setCardsPerAnswerStr(e.target.value)}
+									onBlur={() => setCardsPerAnswerStr(String(cardsPerAnswer))}
+									className={`${input} w-20`}
+								/>
+							</div>
+							<span className="pb-1 text-gray-600">≈ {answerCount * cardsPerAnswer} cards</span>
+						</div>
+					)}
+					<div className="mb-2">
+						<label className="text-sm flex items-center gap-2">
 							<input
-								type="number"
-								value={cardsPerAnswerStr}
-								min={1}
-								max={MAX_CARDS_PER_ANSWER}
-								onChange={(e) => setCardsPerAnswerStr(e.target.value)}
-								onBlur={() => setCardsPerAnswerStr(String(cardsPerAnswer))}
-								className={`${input} w-20`}
+								type="checkbox"
+								checked={varyCards}
+								onChange={(e) => setVaryCards(e.target.checked)}
 							/>
-						</div>
-						<span className="pb-1 text-gray-600">≈ {answerCount * cardsPerAnswer} cards</span>
+							vary cards by importance
+							<span className="text-gray-400">
+								(major answers get the most, minor ones just a few)
+							</span>
+						</label>
 					</div>
 					<div className="mb-3">
 						<label className="text-sm flex items-center gap-2">
@@ -309,48 +347,77 @@ function TrainByKind({ packs }: { packs: LearnPack[] }) {
 		})
 		.reduce((n, p) => n + (p.cardCount ?? 0) - (unlearntOnly ? (p.learntCount ?? 0) : 0), 0);
 	const select = "border border-black px-1 font-mono";
+	const allUnlearnt = packs
+		.filter((p) => p.status === "complete")
+		.reduce((n, p) => n + (p.cardCount ?? 0) - (p.learntCount ?? 0), 0);
+	const allLearnt = packs
+		.filter((p) => p.status === "complete")
+		.reduce((n, p) => n + (p.learntCount ?? 0), 0);
 	return (
-		<form
-			onSubmit={(e) => {
-				e.preventDefault();
-				if (cards > 0) navigate(`/learn/kind/${kind}/${side}${unlearntOnly ? "?unlearnt=1" : ""}`);
-			}}
-			className="border-t border-black pt-4 mb-6 flex flex-wrap items-center gap-2"
-		>
-			<span className="font-bold">train every card where the</span>
-			<select
-				value={side}
-				onChange={(e) => setSide(e.target.value as typeof side)}
-				className={select}
-			>
-				<option value="answer">answer</option>
-				<option value="prompt">prompt</option>
-			</select>
-			<span>is a</span>
-			<KindSelect
-				kinds={kinds}
-				value={kind}
-				onChange={setKind}
-				placeholder="choose…"
-				anyLabel="anything"
-				className={select}
-			/>
-			<label className="flex items-center gap-1 text-gray-600">
-				<input
-					type="checkbox"
-					checked={unlearntOnly}
-					onChange={(e) => setUnlearntOnly(e.target.checked)}
-				/>
-				only ones I haven't learnt
-			</label>
+		<div className="border-t border-black pt-4 mb-6">
 			<button
-				type="submit"
-				disabled={cards === 0}
-				className="border border-black px-3 py-1 disabled:text-gray-400 disabled:border-gray-400"
+				type="button"
+				disabled={allUnlearnt === 0}
+				onClick={() => navigate(`/learn/kind/${ANY_KIND}/answer?unlearnt=1`)}
+				className="mb-3 border-2 border-black px-4 py-2 font-bold hover:bg-black hover:text-white disabled:text-gray-400 disabled:border-gray-400 disabled:hover:bg-transparent"
 			>
-				{kind ? (cards > 0 ? `start (${cards} cards)` : "no cards") : "start"}
+				{allUnlearnt > 0
+					? `practise everything unlearnt (${allUnlearnt} cards)`
+					: "everything learnt!"}
 			</button>
-		</form>
+			{allLearnt > 0 && (
+				<button
+					type="button"
+					onClick={() => navigate(`/learn/kind/${ANY_KIND}/answer?review=1`)}
+					className="mb-3 ml-2 border border-black px-4 py-2 hover:bg-black hover:text-white"
+					title="answer every learnt card once: right keeps it learnt, wrong puts it back"
+				>
+					review everything learnt ({allLearnt} cards)
+				</button>
+			)}
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (cards > 0)
+						navigate(`/learn/kind/${kind}/${side}${unlearntOnly ? "?unlearnt=1" : ""}`);
+				}}
+				className="flex flex-wrap items-center gap-2"
+			>
+				<span className="font-bold">train every card where the</span>
+				<select
+					value={side}
+					onChange={(e) => setSide(e.target.value as typeof side)}
+					className={select}
+				>
+					<option value="answer">answer</option>
+					<option value="prompt">prompt</option>
+				</select>
+				<span>is a</span>
+				<KindSelect
+					kinds={kinds}
+					value={kind}
+					onChange={setKind}
+					placeholder="choose…"
+					anyLabel="anything"
+					className={select}
+				/>
+				<label className="flex items-center gap-1 text-gray-600">
+					<input
+						type="checkbox"
+						checked={unlearntOnly}
+						onChange={(e) => setUnlearntOnly(e.target.checked)}
+					/>
+					only ones I haven't learnt
+				</label>
+				<button
+					type="submit"
+					disabled={cards === 0}
+					className="border border-black px-3 py-1 disabled:text-gray-400 disabled:border-gray-400"
+				>
+					{kind ? (cards > 0 ? `start (${cards} cards)` : "no cards") : "start"}
+				</button>
+			</form>
+		</div>
 	);
 }
 

@@ -192,6 +192,10 @@ learnRoutes.post("/", async (c) => {
 		answerKind?: string;
 		answerCount?: number;
 		cardsPerAnswer?: number;
+		/** Card packs: important answers get more cards, up to cardsPerAnswer */
+		varyCards?: boolean;
+		/** With varyCards: about how many cards in all; answers and their counts are then planned */
+		totalCards?: number;
 		model?: string;
 		mode?: string;
 		count?: number;
@@ -265,9 +269,16 @@ learnRoutes.post("/", async (c) => {
 		return c.json(pack);
 	}
 
-	const answerCount = clampInt(body.answerCount, 20, MAX_ANSWERS);
-	const cardsPerAnswer = clampInt(body.cardsPerAnswer, 15, MAX_CARDS_PER_ANSWER);
 	const allowRepeats = body.allowRepeats === true;
+	const varyCards = body.varyCards === true;
+	// Varied packs take a total and let the planner choose how many answers and how many each
+	const totalCards = varyCards
+		? clampInt(body.totalCards, 150, MAX_ANSWERS * MAX_CARDS_PER_ANSWER)
+		: undefined;
+	const answerCount = varyCards ? MAX_ANSWERS : clampInt(body.answerCount, 20, MAX_ANSWERS);
+	const cardsPerAnswer = varyCards
+		? MAX_CARDS_PER_ANSWER
+		: clampInt(body.cardsPerAnswer, 15, MAX_CARDS_PER_ANSWER);
 	const pack = await getDb().learnPack.create({
 		data: {
 			name: topic,
@@ -282,7 +293,7 @@ learnRoutes.post("/", async (c) => {
 		},
 	});
 	log.info(
-		`POST /learn — pack ${pack.id} "${pack.name}" (${answerCount} × ${cardsPerAnswer}, ${model})`,
+		`POST /learn — pack ${pack.id} "${pack.name}" (${varyCards ? `~${totalCards} varied` : `${answerCount} × ${cardsPerAnswer}`}, ${model})`,
 	);
 
 	// Fire-and-forget: the pack's status says when it's done
@@ -293,6 +304,8 @@ learnRoutes.post("/", async (c) => {
 		answerKind,
 		answerCount,
 		cardsPerAnswer,
+		varyCards,
+		totalCards,
 		allowRepeats,
 		model,
 		userId: user.id,

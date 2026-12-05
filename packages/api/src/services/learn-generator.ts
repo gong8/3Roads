@@ -22,7 +22,12 @@ export interface LearnGenerationParams {
 	promptKind: string;
 	answerKind: string;
 	answerCount: number;
+	/** Cards per answer; with varyCards, the most any one answer gets */
 	cardsPerAnswer: number;
+	/** Give important answers more cards and minor ones fewer, up to cardsPerAnswer */
+	varyCards?: boolean;
+	/** With varyCards: about how many cards the whole pack should have; the planner picks the answers */
+	totalCards?: number;
 	/** Don't avoid the user's earlier cards: this pack may repeat them */
 	allowRepeats?: boolean;
 	model?: string;
@@ -62,13 +67,33 @@ const SYSTEM_PROMPT =
 
 const ANSWER_FORMAT = `Answer lines use quiz bowl brace format: wrap the part a player MUST say in {curly braces}; the rest is optional. Brace the name people actually use: "Vincent van {Gogh}", "Claude {Monet}", "{Napoleonic Wars}", "{Thirty Years' War}", "{Rembrandt} van Rijn". Add common alternatives in square brackets, braced too: "{Hundred Years' War} [accept {Edwardian War}]".`;
 
+/** An answer chosen for the pack, and the most cards to write for it. */
+interface PlannedAnswer {
+	answer: string;
+	cards: number;
+}
+
+/** fewest cards a varied answer gets */
+const MIN_VARIED_CARDS = 2;
+
 /** The answers that cover the topic, most important first. */
 async function planAnswers(
 	params: LearnGenerationParams,
 	prior: PriorCard[],
 	onCost: (usd: number) => void,
-): Promise<string[]> {
-	const { topic, promptKind, answerKind, answerCount, model, userId } = params;
+): Promise<PlannedAnswer[]> {
+	const {
+		topic,
+		promptKind,
+		answerKind,
+		answerCount,
+		cardsPerAnswer,
+		varyCards,
+		totalCards,
+		model,
+		userId,
+	} = params;
+	const byTotal = varyCards && totalCards !== undefined;
 	// How many cards each earlier answer already has, so the planner can favour fresh ground
 	const covered = new Map<string, number>();
 	for (const card of prior.filter((c) => c.sameKind))
@@ -79,9 +104,23 @@ async function planAnswers(
 Favour ${answerKind} answers not on that list. Include one from the list only if it still has several notable ${promptKind} examples beyond those already drilled, and copy its answer line exactly as given.`
 			: "";
 	const prompt = `A student is drilling "${topic}": they are shown a ${promptKind} and must name its ${answerKind}.
-List the ${answerCount + 5} ${answerKind} answers that matter most for quiz bowl in this topic, most important first: the ones with many well-known ${promptKind} examples that come up in questions. Each must have at least several notable ${promptKind} examples.${coveredNote}
+${
+	byTotal
+		? `The pack should have about ${totalCards} cards in all. List the ${answerKind} answers that matter most, as many as that needs (at most ${answerCount})`
+		: `List the ${answerCount + 5} ${answerKind} answers that matter most`
+} for quiz bowl in this topic, most important first: the ones with many well-known ${promptKind} examples that come up in questions. Each must have at least several notable ${promptKind} examples.${coveredNote}
 ${ANSWER_FORMAT}
-Output ONLY {"answers": ["...", ...]}.`;
+${
+	varyCards
+		? `For each answer also give "cards": how many ${promptKind} cards it deserves, from ${Math.min(MIN_VARIED_CARDS, cardsPerAnswer)} to ${cardsPerAnswer}. Scale it by how often quiz bowl asks about this ${answerKind} and how many of its ${promptKind}s come up: give the most important answers the full ${cardsPerAnswer}, minor ones only a few, and never more than it has well-known examples.
+${
+	byTotal
+		? `The "cards" numbers must add up to about ${totalCards}.
+`
+		: ""
+}Output ONLY {"answers": [{"answer": "...", "cards": 0}, ...]}.`
+		: `Output ONLY {"answers": ["...", ...]}.`
+}`;
 	const raw = await runLlmChatSimple({
 		prompt,
 		systemPrompt: SYSTEM_PROMPT,
@@ -90,12 +129,24 @@ Output ONLY {"answers": ["...", ...]}.`;
 		onCost,
 	});
 	const { answers } = parseJson<{ answers?: unknown[] }>(raw);
-	const picked: string[] = [];
-	for (const a of answers ?? []) {
+	const picked: PlannedAnswer[] = [];
+	let planned = 0;
+	for (const item of answers ?? []) {
 		if (picked.length >= answerCount) break;
+		if (byTotal && planned >= totalCards) break;
+		// Varied plans give {answer, cards}; a plain string (or a missing count) gets the full count
+		const a = typeof item === "object" && item ? (item as { answer?: unknown }).answer : item;
+		const n = typeof item === "object" && item ? (item as { cards?: unknown }).cards : undefined;
 		if (typeof a !== "string" || !a.trim()) continue;
-		if (picked.some((p) => sameAnswer(p, a))) continue;
-		picked.push(tidyAnswerBraces(a.trim()));
+		if (picked.some((p) => sameAnswer(p.answer, a))) continue;
+		const cards =
+			varyCards && typeof n === "number" && Number.isFinite(n)
+				? Math.max(1, Math.min(cardsPerAnswer, Math.round(n)))
+				: cardsPerAnswer;
+		// A total caps the last answer's share so the pack doesn't overshoot it
+		const kept = byTotal ? Math.min(cards, totalCards - planned) : cards;
+		planned += kept;
+		picked.push({ answer: tidyAnswerBraces(a.trim()), cards: kept });
 	}
 	if (picked.length === 0) throw new Error("planning returned no answers");
 	return picked;
@@ -110,17 +161,18 @@ interface CardInput {
 /** Write and save the cards for a few answers. */
 async function writeCards(
 	params: LearnGenerationParams,
-	answers: string[],
+	planned: PlannedAnswer[],
 	prior: PriorCard[],
 	onCost: (usd: number) => void,
 ): Promise<number> {
-	const { packId, topic, promptKind, answerKind, cardsPerAnswer, model, userId } = params;
-	const listed = answers.map((a, i) => {
+	const { packId, topic, promptKind, answerKind, model, userId } = params;
+	const answers = planned.map((p) => p.answer);
+	const listed = planned.map(({ answer: a, cards }, i) => {
 		const done = [...new Set(prior.filter((c) => sameAnswer(c.answer, a)).map((c) => c.prompt))];
-		return `${i + 1}. ${a}${done.length > 0 ? `\n   Already drilled, do NOT repeat: ${done.join("; ")}` : ""}`;
+		return `${i + 1}. ${a} (up to ${cards} cards)${done.length > 0 ? `\n   Already drilled, do NOT repeat: ${done.join("; ")}` : ""}`;
 	});
 	const prompt = `Topic: "${topic}". Each flashcard shows a ${promptKind}; the student names its ${answerKind}.
-For EACH of these ${answerKind} answers, write up to ${cardsPerAnswer} NEW cards, one per distinct notable ${promptKind}:
+For EACH of these ${answerKind} answers, write NEW cards, up to the number given, one per distinct notable ${promptKind}:
 ${listed.join("\n")}
 
 Rules:
@@ -185,6 +237,32 @@ async function removeDuplicateCards(packId: string): Promise<void> {
 	if (duplicates.length > 0) await db.learnCard.deleteMany({ where: { id: { in: duplicates } } });
 }
 
+/** Rounds of extra answers a sized pack may add when its first answers run short of examples. */
+const TOP_UP_ROUNDS = 3;
+/** Shortfalls smaller than this aren't worth another round */
+const MIN_TOP_UP = 3;
+
+/** Plan answers, then write their cards in parallel batches; failed batches come back as errors. */
+async function planAndWrite(
+	params: LearnGenerationParams,
+	prior: PriorCard[],
+	onCost: (usd: number) => void,
+): Promise<{ jobs: unknown[]; errors: string[] }> {
+	const answers = await planAnswers(params, prior, onCost);
+	log.info(
+		`[${params.packId}] planned ${answers.length} answers: ${answers.map((a) => `${a.answer} (${a.cards})`).join("; ")}`,
+	);
+	// Shuffled so a slow or failed call doesn't always cost the same end of the list
+	const jobs = chunk(shuffle(answers), ANSWERS_PER_CALL).map(
+		(group) => () => writeCards(params, group, prior, onCost),
+	);
+	const results = await settleLimited(jobs, MAX_PARALLEL_CALLS);
+	const errors = results.flatMap((r) =>
+		r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : [],
+	);
+	return { jobs, errors };
+}
+
 export async function runLearnGeneration(params: LearnGenerationParams): Promise<void> {
 	const { packId } = params;
 	const db = getDb();
@@ -199,17 +277,35 @@ export async function runLearnGeneration(params: LearnGenerationParams): Promise
 			log.info(
 				`[${packId}] checking against ${prior.length} earlier cards across ${new Set(prior.map((c) => c.answer)).size} answers`,
 			);
-		const answers = await planAnswers(params, prior, onCost);
-		log.info(`[${packId}] planned ${answers.length} answers: ${answers.join("; ")}`);
-		// Shuffled so a slow or failed call doesn't always cost the same end of the list
-		const jobs = chunk(shuffle(answers), ANSWERS_PER_CALL).map(
-			(group) => () => writeCards(params, group, prior, onCost),
-		);
-		const results = await settleLimited(jobs, MAX_PARALLEL_CALLS);
+		const { jobs, errors } = await planAndWrite(params, prior, onCost);
 		await removeDuplicateCards(packId);
-		const errors = results.flatMap((r) =>
-			r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : [],
-		);
+		// Answers often have fewer real examples than planned: top a sized pack up with more answers
+		if (params.varyCards && params.totalCards !== undefined) {
+			const target = params.totalCards;
+			for (let round = 0; round < TOP_UP_ROUNDS; round++) {
+				const have = await db.learnCard.findMany({
+					where: { packId },
+					select: { prompt: true, answer: true },
+				});
+				const short = target - have.length;
+				if (short < Math.max(MIN_TOP_UP, Math.ceil(target * 0.1))) break;
+				log.info(`[${packId}] ${have.length}/${target} cards, topping up ${short}`);
+				// This pack's cards count as already drilled, so the planner looks for fresh answers
+				const soFar = [...prior, ...have.map((c) => ({ ...c, sameKind: true }))];
+				// A failed top-up keeps the cards already written rather than failing the pack
+				const more = await planAndWrite({ ...params, totalCards: short }, soFar, onCost).catch(
+					(err) => {
+						log.warn(`[${packId}] top-up failed: ${err instanceof Error ? err.message : err}`);
+						return null;
+					},
+				);
+				if (!more) break;
+				await removeDuplicateCards(packId);
+				jobs.push(...more.jobs);
+				errors.push(...more.errors);
+				if ((await db.learnCard.count({ where: { packId } })) === have.length) break;
+			}
+		}
 		const count = await db.learnCard.count({ where: { packId } });
 		if (count === 0) throw new Error(errors[0] ?? "no cards written");
 		if (errors.length > 0)

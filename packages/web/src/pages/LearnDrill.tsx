@@ -1,22 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnswerText } from "../components/AnswerText";
 import { DupeTag } from "../components/DupeTag";
+import { LearntStamp } from "../components/LearntStamp";
 import { MapView } from "../components/MapView";
-import { progressColor } from "../lib/format";
+import { type StreakEvent, StreakOutline, tierIndex } from "../components/StreakOutline";
 import {
 	deleteCard,
 	isLearnt,
 	judgeCard,
-	RECENT_RESULTS,
-	rightCount,
 	type LearnCard,
+	RECENT_RESULTS,
 	recordCardResult,
+	rightCount,
 	useKindDrill,
 	useLearnPack,
 	type Verdict,
 } from "../hooks/useLearn";
+import { progressColor } from "../lib/format";
 
 function shuffle<T>(items: T[]): T[] {
 	const a = [...items];
@@ -33,6 +35,10 @@ const plain = (answer: string) =>
 		.replace(/\s*\[[^\]]*\]/g, "")
 		.replace(/[{}]/g, "")
 		.trim();
+
+/** Whether one more right answer turns these results into a learnt card. */
+const becomesLearnt = (recent: string) =>
+	!isLearnt(recent) && isLearnt(`${recent}1`.slice(-RECENT_RESULTS));
 
 const DEFAULT_POOL_SIZE = 20;
 const DEFAULT_TIMES_NEEDED = 2;
@@ -103,7 +109,14 @@ function removeCard(s: Session, cardId: string): Session {
 	};
 }
 
-function applyResult(s: Session, correct: boolean, given: string, timesNeeded: number): Session {
+/** `retire` takes the card out whatever its streak: a review asks each card once, and a card that just became learnt leaves when learnt cards are skipped. */
+function applyResult(
+	s: Session,
+	correct: boolean,
+	given: string,
+	timesNeeded: number,
+	retire = false,
+): Session {
 	const cur = s.current;
 	if (!cur) return s;
 	const streak = correct ? cur.streak + 1 : 0;
@@ -112,7 +125,7 @@ function applyResult(s: Session, correct: boolean, given: string, timesNeeded: n
 	let pool = s.pool.map((p) => (p.card.id === cur.card.id ? { ...p, streak } : p));
 	let queue = s.queue;
 	let learned = s.learned;
-	if (streak >= timesNeeded) {
+	if (streak >= timesNeeded || retire) {
 		pool = pool.filter((p) => p.card.id !== cur.card.id);
 		learned++;
 		if (queue.length > 0) {
@@ -211,9 +224,33 @@ export function LearnDrill() {
 	// Train links can ask for unlearnt cards only (?unlearnt=1)
 	const [searchParams] = useSearchParams();
 	const [skipLearnt, setSkipLearnt] = useState(searchParams.get("unlearnt") === "1");
+	/** Review: every learnt card once; a miss puts it back among the unlearnt (?review=1) */
+	const [review, setReview] = useState(searchParams.get("review") === "1");
 	/** Cards deleted this visit; dropped locally so the drill carries on without reloading */
 	const [deleted, setDeleted] = useState<Set<string>>(new Set());
 	const queryClient = useQueryClient();
+	/** Right answers in a row this visit */
+	const [streak, setStreak] = useState(0);
+	/** The streak before the last result, so "i was right" can carry it on */
+	const [streakBefore, setStreakBefore] = useState(0);
+	const [streakEvent, setStreakEvent] = useState<StreakEvent | null>(null);
+	/** Set (to a fresh id) when the last answer made its card learnt, for the stamp animation */
+	const [learntId, setLearntId] = useState<number | null>(null);
+	/** The card's results before the last answer, so "i was right" can tell if it is now learnt */
+	const [recentBefore, setRecentBefore] = useState("");
+
+	/** Move the streak on from `from` after a result, and set off its animation. */
+	const scoreStreak = (correct: boolean, from: number) => {
+		const id = Date.now();
+		if (!correct) {
+			setStreak(0);
+			setStreakEvent({ id, kind: "miss", lost: from });
+			return;
+		}
+		const n = from + 1;
+		setStreak(n);
+		setStreakEvent({ id, kind: "hit", tierUp: tierIndex(n) > tierIndex(from) });
+	};
 
 	const saveResult = (cardId: string, correct: boolean, replaceLast = false) => {
 		recordCardResult(cardId, correct, replaceLast)
@@ -221,8 +258,14 @@ export function LearnDrill() {
 			.catch(() => {});
 	};
 
-	const start = (cards: LearnCard[], skip = skipLearnt) => {
-		setSession(newSession(skip ? cards.filter((c) => !isLearnt(recentOf(c))) : cards, poolSize));
+	const start = (cards: LearnCard[], skip = skipLearnt, asReview = false) => {
+		setReview(asReview);
+		const dealt = asReview
+			? cards.filter((c) => isLearnt(recentOf(c)))
+			: skip
+				? cards.filter((c) => !isLearnt(recentOf(c)))
+				: cards;
+		setSession(newSession(dealt, poolSize));
 		setInput("");
 		setVerdict(null);
 		setPrompted(false);
@@ -232,7 +275,7 @@ export function LearnDrill() {
 	// Deal once the pack loads
 	const cardCount = pack?.cards?.length ?? 0;
 	useEffect(() => {
-		if (pack?.cards?.length) start(pack.cards);
+		if (pack?.cards?.length) start(pack.cards, skipLearnt, review);
 	}, [cardCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	useEffect(() => {
@@ -257,11 +300,20 @@ export function LearnDrill() {
 	const done = session.pool.length === 0;
 
 	const record = (correct: boolean, given: string) => {
+		const card = session.current?.card;
+		const prev = card ? recentOf(card) : "";
+		const nowLearnt = correct && becomesLearnt(prev);
 		setBeforeResult(session);
-		setSession(applyResult(session, correct, given, timesNeeded));
+		// When skipping learnt cards, one that just became learnt leaves the drill
+		setSession(
+			applyResult(session, correct, given, timesNeeded, review || (nowLearnt && skipLearnt)),
+		);
 		setLastGiven(given);
 		setVerdict(correct ? "correct" : "incorrect");
-		const card = session.current?.card;
+		setStreakBefore(streak);
+		scoreStreak(correct, streak);
+		setRecentBefore(prev);
+		setLearntId(nowLearnt ? Date.now() : null);
 		if (card) saveResult(card.id, correct);
 		const cardMode = card?.mode ?? pack.mode;
 		const textMode = cardMode !== "map" && cardMode !== "picture";
@@ -278,6 +330,7 @@ export function LearnDrill() {
 		setVerdict(null);
 		setPrompted(false);
 		setShowHint(false);
+		setLearntId(null);
 	};
 
 	const submit = async (e: React.FormEvent) => {
@@ -332,9 +385,14 @@ export function LearnDrill() {
 	const overrule = () => {
 		if (!beforeResult) return;
 		// The snapshot predates this miss, so only the card's earlier misses stay on record
-		setSession(applyResult(beforeResult, true, lastGiven, timesNeeded));
+		const nowLearnt = becomesLearnt(recentBefore);
+		setSession(
+			applyResult(beforeResult, true, lastGiven, timesNeeded, review || (nowLearnt && skipLearnt)),
+		);
 		setBeforeResult(null);
 		setVerdict("correct");
+		scoreStreak(true, streakBefore);
+		setLearntId(nowLearnt ? Date.now() : null);
 		if (current) saveResult(current.card.id, true, true);
 	};
 
@@ -366,7 +424,10 @@ export function LearnDrill() {
 					</h1>
 				</div>
 				<div className="text-right whitespace-nowrap">
-					{session.learned}/{session.total} learned · {session.right}/{session.attempts} right
+					{review
+						? `reviewing learnt cards: ${session.attempts}/${session.total} done`
+						: `${session.learned}/${session.total} learned`}{" "}
+					· {session.right}/{session.attempts} right
 				</div>
 			</div>
 			<div className="h-1 bg-gray-200 mb-4">
@@ -380,10 +441,17 @@ export function LearnDrill() {
 				<div className="flex-1 min-w-0">
 					{done && !verdict ? (
 						<div className="mb-6">
-							<p className="mb-3 font-bold">
-								all {session.total} learned in {session.attempts} answers (
-								{Math.round((session.right / Math.max(1, session.attempts)) * 100)}% right)
-							</p>
+							{review ? (
+								<p className="mb-3 font-bold">
+									reviewed {session.total}: {session.right} still learnt,{" "}
+									{session.total - session.right} back to unlearnt
+								</p>
+							) : (
+								<p className="mb-3 font-bold">
+									all {session.total} learned in {session.attempts} answers (
+									{Math.round((session.right / Math.max(1, session.attempts)) * 100)}% right)
+								</p>
+							)}
 							<div className="flex gap-2 mb-4">
 								{missed.length > 0 && (
 									<button
@@ -396,7 +464,7 @@ export function LearnDrill() {
 								)}
 								<button
 									type="button"
-									onClick={() => start(cards)}
+									onClick={() => start(cards, skipLearnt, review)}
 									className="border border-black px-3 py-1"
 								>
 									start over
@@ -455,23 +523,27 @@ export function LearnDrill() {
 							) : (
 								<p className="text-xl mb-4">{current.card.prompt}</p>
 							)}
-							<input
-								ref={inputRef}
-								value={input}
-								onChange={(e) => setInput(e.target.value)}
-								readOnly={!!verdict || judging}
-								className="border border-black px-2 py-1 w-full font-mono mb-2"
-								placeholder={
-									prompted
-										? "more specific?"
-										: isMap
-											? "what's here? (enter to reveal)"
-											: isPicture
-												? "what is it? (enter to reveal)"
-												: `the ${answerKind} (enter to reveal)`
-								}
-								autoComplete="off"
-							/>
+							<div className="mb-2">
+								<StreakOutline streak={streak} event={streakEvent}>
+									<input
+										ref={inputRef}
+										value={input}
+										onChange={(e) => setInput(e.target.value)}
+										readOnly={!!verdict || judging}
+										className="border border-transparent px-2 py-1 pr-10 w-full font-mono block outline-none"
+										placeholder={
+											prompted
+												? "more specific?"
+												: isMap
+													? "what's here? (enter to reveal)"
+													: isPicture
+														? "what is it? (enter to reveal)"
+														: `the ${answerKind} (enter to reveal)`
+										}
+										autoComplete="off"
+									/>
+								</StreakOutline>
+							</div>
 							{prompted && !verdict && (
 								<p className="text-gray-600">
 									more specific? (you said "{lastGiven}"){" "}
@@ -502,6 +574,7 @@ export function LearnDrill() {
 										{current.card.detail && (
 											<span className="text-gray-500"> — {current.card.detail}</span>
 										)}
+										{verdict === "correct" && learntId && <LearntStamp seed={learntId} />}
 									</p>
 									{verdict === "incorrect" && siblings.length > 0 && (
 										<div className="mt-3 pl-3 border-l-2 border-gray-300 text-gray-700">
@@ -577,6 +650,16 @@ export function LearnDrill() {
 						className="underline hover:text-black text-left"
 					>
 						restart
+					</button>
+					<button
+						type="button"
+						onClick={() => start(cards, skipLearnt, !review)}
+						className="underline hover:text-black text-left"
+						title="answer every learnt card once: right keeps it learnt, wrong puts it back"
+					>
+						{review
+							? "stop reviewing"
+							: `review the ${cards.filter((c) => isLearnt(recentOf(c))).length} learnt`}
 					</button>
 					<label className="flex items-center gap-1">
 						<input
